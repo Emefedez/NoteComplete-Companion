@@ -396,73 +396,75 @@ MDBoxLayout:
                                         id: settings_autoboot_txt
                                         text: "On Boot: ON"
 
-    MDScrollView:
-        do_scroll_x: True
-        do_scroll_y: False
+    MDBoxLayout:
         size_hint_y: None
         height: dp(54)
         md_bg_color: (0.105, 0.114, 0.141, 1) if app.dark_mode else (1, 1, 1, 1)
-        MDBoxLayout:
-            adaptive_width: True
-            size_hint_y: 1
-            padding: [dp(4), dp(4)]
-            spacing: dp(2)
-            MDButton:
-                id: nav_dashboard_btn
-                style: "text"
-                on_release: app.switch_tab("dashboard")
-                MDButtonIcon:
-                    icon: "view-dashboard"
-                MDButtonText:
-                    text: "Home"
-            MDButton:
-                id: nav_providers_btn
-                style: "text"
-                on_release: app.switch_tab("providers")
-                MDButtonIcon:
-                    icon: "robot-outline"
-                MDButtonText:
-                    text: "Agents"
-            MDButton:
-                id: nav_history_btn
-                style: "text"
-                on_release: app.switch_tab("history")
-                MDButtonIcon:
-                    icon: "history"
-                MDButtonText:
-                    text: "History"
-            MDButton:
-                id: nav_environment_btn
-                style: "text"
-                on_release: app.switch_tab("environment")
-                MDButtonIcon:
-                    icon: "linux"
-                MDButtonText:
-                    text: "Linux"
-            MDButton:
-                id: nav_terminal_btn
-                style: "text"
-                on_release: app.switch_tab("terminal")
-                MDButtonIcon:
-                    icon: "console"
-                MDButtonText:
-                    text: "Term"
-            MDButton:
-                id: nav_devices_btn
-                style: "text"
-                on_release: app.switch_tab("devices")
-                MDButtonIcon:
-                    icon: "bluetooth-connect"
-                MDButtonText:
-                    text: "Devices"
-            MDButton:
-                id: nav_settings_btn
-                style: "text"
-                on_release: app.switch_tab("settings")
-                MDButtonIcon:
-                    icon: "cog"
-                MDButtonText:
-                    text: "Settings"
+        MDScrollView:
+            do_scroll_x: True
+            do_scroll_y: False
+            size_hint: 1, 1
+            MDBoxLayout:
+                adaptive_width: True
+                size_hint_y: 1
+                padding: [dp(4), dp(4)]
+                spacing: dp(2)
+                MDButton:
+                    id: nav_dashboard_btn
+                    style: "text"
+                    on_release: app.switch_tab("dashboard")
+                    MDButtonIcon:
+                        icon: "view-dashboard"
+                    MDButtonText:
+                        text: "Home"
+                MDButton:
+                    id: nav_providers_btn
+                    style: "text"
+                    on_release: app.switch_tab("providers")
+                    MDButtonIcon:
+                        icon: "robot-outline"
+                    MDButtonText:
+                        text: "Agents"
+                MDButton:
+                    id: nav_history_btn
+                    style: "text"
+                    on_release: app.switch_tab("history")
+                    MDButtonIcon:
+                        icon: "history"
+                    MDButtonText:
+                        text: "History"
+                MDButton:
+                    id: nav_environment_btn
+                    style: "text"
+                    on_release: app.switch_tab("environment")
+                    MDButtonIcon:
+                        icon: "linux"
+                    MDButtonText:
+                        text: "Linux"
+                MDButton:
+                    id: nav_terminal_btn
+                    style: "text"
+                    on_release: app.switch_tab("terminal")
+                    MDButtonIcon:
+                        icon: "console"
+                    MDButtonText:
+                        text: "Term"
+                MDButton:
+                    id: nav_devices_btn
+                    style: "text"
+                    on_release: app.switch_tab("devices")
+                    MDButtonIcon:
+                        icon: "bluetooth-connect"
+                    MDButtonText:
+                        text: "Devices"
+                MDButton:
+                    id: nav_settings_btn
+                    style: "text"
+                    on_release: app.switch_tab("settings")
+                    MDButtonIcon:
+                        icon: "cog"
+                    MDButtonText:
+                        text: "Settings"
 """
 
 
@@ -639,6 +641,7 @@ if HAS_KIVYMD:
             if self.runtime.auto_start:
                 self._start_service_safe()
             self.refresh_all()
+            Clock.schedule_once(lambda _dt: self.refresh_all(), 2.0)
             self._cancel_refresh()
             self._refresh_ev = Clock.schedule_interval(lambda _dt: self.refresh_all(), 8)
 
