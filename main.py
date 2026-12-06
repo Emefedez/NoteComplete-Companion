@@ -16,15 +16,18 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import threading
+import traceback
 import webbrowser
 from pathlib import Path
 from typing import Any
 
-from backend.server import CompanionRuntime, CompanionServer
+from backend.server import CompanionRuntime, CompanionServer, default_home
 from updater import check_for_updates
 from version import APP_NAME, APP_VERSION, DEFAULT_BIND, DEFAULT_PORT, GITHUB_REPO
 
+KIVYMD_ERROR = ""
 try:
     from kivy.clock import Clock
     from kivy.lang import Builder
@@ -43,6 +46,7 @@ try:
     HAS_KIVYMD = True
 except Exception:
     HAS_KIVYMD = False
+    KIVYMD_ERROR = traceback.format_exc()
 
 
 KV = """
@@ -428,17 +432,90 @@ MDBoxLayout:
 """
 
 
-def _start_android_service() -> bool:
-    """Start the sticky Android Foreground Service when running as an APK."""
-    try:
-        from jnius import autoclass  # type: ignore
+def _java_service():
+    from jnius import autoclass  # type: ignore
 
-        mActivity = autoclass("org.kivy.android.PythonActivity").mActivity
-        service = autoclass("org.notecomplete.notecompletecompanion.ServiceCompanion")
-        service.start(mActivity, "")
+    activity = autoclass("org.kivy.android.PythonActivity").mActivity
+    service = autoclass("org.notecomplete.notecompletecompanion.ServiceCompanion")
+    return activity, service
+
+
+def _start_android_service() -> bool:
+    """Start the sticky Android service so the bridge keeps running without the GUI."""
+    try:
+        activity, service = _java_service()
+        service.start(activity, "")
         return True
     except Exception:
         return False
+
+
+def _stop_android_service() -> bool:
+    try:
+        activity, service = _java_service()
+        service.stop(activity)
+        return True
+    except Exception:
+        return False
+
+
+def _port_open(port: int = DEFAULT_PORT, timeout: float = 0.25) -> bool:
+    import socket
+
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+def _write_crash_log(text: str) -> str:
+    try:
+        path = default_home() / "companion-crash.log"
+        path.write_text(text, encoding="utf-8")
+        return str(path)
+    except Exception:
+        return ""
+
+
+def _run_fallback(error_text: str) -> None:
+    """Plain-Kivy screen (no KivyMD) that shows the error instead of closing silently."""
+    log_path = _write_crash_log(error_text)
+    try:
+        threading.Thread(
+            target=lambda: CompanionServer(CompanionRuntime(bind=DEFAULT_BIND, port=DEFAULT_PORT)).start(blocking=True),
+            daemon=True,
+        ).start()
+    except Exception:
+        pass
+    from kivy.app import App
+    from kivy.uix.boxlayout import BoxLayout
+    from kivy.uix.label import Label
+    from kivy.uix.scrollview import ScrollView
+
+    class FallbackApp(App):
+        title = f"{APP_NAME} v{APP_VERSION}"
+
+        def build(self):
+            box = BoxLayout(orientation="vertical", padding=12, spacing=8)
+            head = Label(
+                text=f"{APP_NAME} v{APP_VERSION}\nThe control panel could not start. The bridge is still running on port {DEFAULT_PORT}.\nLog: {log_path or 'n/a'}",
+                size_hint_y=None,
+                height=110,
+                halign="left",
+                valign="middle",
+            )
+            head.bind(size=lambda w, _s: setattr(w, "text_size", (w.width, None)))
+            body = Label(text=error_text, size_hint_y=None, halign="left", valign="top", font_size="12sp")
+            body.bind(width=lambda w, _v: setattr(w, "text_size", (w.width, None)))
+            body.bind(texture_size=lambda w, s: setattr(w, "height", s[1]))
+            scroll = ScrollView()
+            scroll.add_widget(body)
+            box.add_widget(head)
+            box.add_widget(scroll)
+            return box
+
+    FallbackApp().run()
 
 
 if HAS_KIVYMD:
@@ -468,6 +545,7 @@ if HAS_KIVYMD:
                     except OSError:
                         pass
             self.refresh_all()
+            Clock.schedule_interval(lambda _dt: self.refresh_all(), 8)
 
         def on_stop(self) -> None:
             # Keep Android Foreground Service alive when GUI closes.
@@ -477,12 +555,20 @@ if HAS_KIVYMD:
             self.root.ids.sm.current = name
             self.refresh_all()
 
+        def _service_running(self) -> bool:
+            return self.server.running or _port_open(self.runtime.port)
+
         def toggle_service(self) -> None:
-            if self.server.running:
-                self.server.stop()
-            else:
-                self.server.start(blocking=False)
-            self.refresh_all()
+            if self._service_running():
+                if self.server.running:
+                    self.server.stop()
+                _stop_android_service()
+            elif not _start_android_service():
+                try:
+                    self.server.start(blocking=False)
+                except OSError:
+                    pass
+            Clock.schedule_once(lambda _dt: self.refresh_all(), 0.6)
 
         def refresh_all(self) -> None:
             env = self.runtime.environment()
@@ -490,13 +576,14 @@ if HAS_KIVYMD:
             devices = self.runtime.list_devices()
             running_sessions = sum(1 for s in sessions if s.get("status") == "running")
 
-            status_txt = "Running" if self.server.running else "Stopped"
+            running = self._service_running()
+            status_txt = "Running" if running else "Stopped"
             self.root.ids.dash_status.text = (
                 f"Status: {status_txt} · Port {self.runtime.port}\n"
                 f"Active sessions: {running_sessions} · Paired devices: {len(devices)}"
             )
-            self.root.ids.dash_toggle_txt.text = "Stop Service" if self.server.running else "Start Service"
-            self.root.ids.dash_toggle_ico.icon = "stop-circle-outline" if self.server.running else "play-circle-outline"
+            self.root.ids.dash_toggle_txt.text = "Stop Service" if running else "Start Service"
+            self.root.ids.dash_toggle_ico.icon = "stop-circle-outline" if running else "play-circle-outline"
             self.root.ids.dash_autoplay_txt.text = f"Autoplay: {'ON' if self.runtime.auto_start else 'OFF'}"
             self.root.ids.settings_autoplay_txt.text = f"Auto-start: {'ON' if self.runtime.auto_start else 'OFF'}"
             self.root.ids.settings_autoboot_txt.text = f"On Boot: {'ON' if self.runtime.auto_boot else 'OFF'}"
@@ -654,12 +741,13 @@ if HAS_KIVYMD:
 
 
 def main() -> None:
-    if HAS_KIVYMD:
+    if not HAS_KIVYMD:
+        _run_fallback(KIVYMD_ERROR or "KivyMD could not be imported.")
+        return
+    try:
         NoteCompleteCompanionApp().run()
-    else:
-        print(f"KivyMD not installed; starting {APP_NAME} v{APP_VERSION} headless backend on :{DEFAULT_PORT}...")
-        srv = CompanionServer(CompanionRuntime(bind=DEFAULT_BIND, port=DEFAULT_PORT))
-        srv.start(blocking=True)
+    except Exception:
+        _run_fallback(traceback.format_exc())
 
 
 if __name__ == "__main__":

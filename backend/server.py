@@ -36,6 +36,23 @@ from version import APP_NAME, APP_VERSION, DEFAULT_BIND, DEFAULT_PORT, PROTOCOL_
 
 BT_SERVICE_UUID = "9c4a7b20-5e3d-4f10-9a81-6e2b4d8f0c11"
 
+
+def default_home() -> Path:
+    """App-private writable directory. Path.home() raises on Android (no passwd entry)."""
+    for key in ("COMPANION_HOME", "ANDROID_PRIVATE", "ANDROID_ARGUMENT"):
+        value = os.environ.get(key)
+        if value:
+            path = Path(value)
+            try:
+                path.mkdir(parents=True, exist_ok=True)
+                return path
+            except OSError:
+                continue
+    try:
+        return Path.home()
+    except Exception:
+        return Path(tempfile.gettempdir())
+
 PROVIDERS: list[dict[str, Any]] = [
     {
         "id": "claude",
@@ -250,9 +267,9 @@ class CompanionRuntime:
         require_auth: bool = False,
         euro_office_url: str = "",
     ) -> None:
-        self.workspace = Path(workspace or os.environ.get("COMPANION_WORKSPACE") or Path.home() / "notecomplete-workspace").resolve()
+        self.workspace = Path(workspace or os.environ.get("COMPANION_WORKSPACE") or default_home() / "notecomplete-workspace").resolve()
         self.workspace.mkdir(parents=True, exist_ok=True)
-        self.data_dir = Path(data_dir or os.environ.get("COMPANION_DATA_DIR") or Path.home() / ".notecomplete-companion").resolve()
+        self.data_dir = Path(data_dir or os.environ.get("COMPANION_DATA_DIR") or default_home() / ".notecomplete-companion").resolve()
         self.data_dir.mkdir(parents=True, exist_ok=True)
         self.port = int(port)
         self.bind = bind

@@ -7,9 +7,9 @@ source.dir = .
 source.include_exts = py,png,jpg,kv,atlas,sh,svg,json
 source.exclude_dirs = tests,bin,.git,.github,.buildozer,docs
 
-version = 0.1.0
+version = 0.1.1
 
-requirements = python3==3.11.5,hostpython3==3.11.5,kivy==2.3.0,kivymd==1.2.0,pyjnius,requests,urllib3,certifi
+requirements = python3==3.11.5,hostpython3==3.11.5,kivy==2.3.0,kivymd==2.0.0,materialyoucolor,materialshapes,asyncgui,asynckivy,pillow,pygments,pyjnius,requests,urllib3,certifi
 
 icon.filename = %(source.dir)s/assets/icon.png
 presplash.filename = %(source.dir)s/assets/presplash.png

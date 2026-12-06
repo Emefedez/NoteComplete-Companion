@@ -28,6 +28,21 @@ jobs:
           python3 -m py_compile version.py updater.py main.py backend/server.py service/main.py
           python3 -m unittest discover -s tests -v
 
+  gui-smoke:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install Kivy, KivyMD and a virtual display
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb libgl1 libgles2 libegl1 libmtdev1
+          python3 -m pip install "kivy==2.3.0" "kivymd==2.0.0"
+      - name: Build every screen and run every button handler
+        run: xvfb-run -a python3 tests/smoke_gui.py
+
   build-apk:
     needs: test
     runs-on: ubuntu-24.04
