@@ -22,6 +22,18 @@ Turns your Android phone or tablet into a local-first Linux harness for AI agent
 
 ---
 
+## Screenshots
+
+| Dashboard & Companion Service | AI Agents & Shell Providers |
+| :---: | :---: |
+| <img src="docs/screenshots/01-dashboard.png" alt="Dashboard" width="320"> | <img src="docs/screenshots/02-providers.png" alt="Providers" width="320"> |
+
+| Devices & Bluetooth Pairing | Settings & In-App Updates |
+| :---: | :---: |
+| <img src="docs/screenshots/03-devices-bluetooth.png" alt="Devices and Bluetooth Pairing" width="320"> | <img src="docs/screenshots/04-settings-updates.png" alt="Settings and Updates" width="320"> |
+
+---
+
 ## Install (Android APK)
 
 1. Download the latest **`NoteComplete-Companion-v*.apk`** from [Releases](https://github.com/Emefedez/NoteComplete-Companion/releases/latest).
