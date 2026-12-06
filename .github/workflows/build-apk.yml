@@ -69,6 +69,17 @@ jobs:
         run: |
           python3 -m pip install --upgrade pip setuptools wheel
           python3 -m pip install "git+https://github.com/kivy/buildozer.git" "cython>=0.29.36,<3.1"
+          python3 - <<'PY'
+          import pathlib, buildozer.targets.android as m
+          p = pathlib.Path(m.__file__)
+          src = p.read_text()
+          # Filter out prerelease/rc build-tools (e.g. 38.0.0-rc1 -> 38.0.0rc1) that break sdkmanager
+          old = "v_build_tools = [parse(x.split(';')[1]) for x in packages if x.startswith('build-tools;')]"
+          new = "v_build_tools = [v for v in (parse(x.split(';')[1]) for x in packages if x.startswith('build-tools;')) if not v.is_prerelease]"
+          if old in src:
+              p.write_text(src.replace(old, new, 1))
+              print("Patched buildozer prerelease build-tools filter")
+          PY
 
       - name: Build Android APK
         run: |

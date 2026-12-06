@@ -30,10 +30,15 @@ try:
     from kivy.lang import Builder
     from kivy.metrics import dp
     from kivymd.app import MDApp
-    from kivymd.uix.button import MDButton, MDButtonText
+    from kivymd.uix.button import MDButton, MDButtonIcon, MDButtonText
     from kivymd.uix.card import MDCard
     from kivymd.uix.label import MDLabel
-    from kivymd.uix.list import MDListItem, MDListItemHeadlineText, MDListItemSupportingText
+    from kivymd.uix.list import (
+        MDListItem,
+        MDListItemHeadlineText,
+        MDListItemLeadingIcon,
+        MDListItemSupportingText,
+    )
 
     HAS_KIVYMD = True
 except Exception:
@@ -43,7 +48,7 @@ except Exception:
 KV = """
 MDBoxLayout:
     orientation: "vertical"
-    md_bg_color: 0.965, 0.973, 0.988, 1
+    md_bg_color: (0.075, 0.082, 0.102, 1) if app.dark_mode else (0.965, 0.973, 0.988, 1)
 
     MDTopAppBar:
         type: "small"
@@ -95,14 +100,27 @@ MDBoxLayout:
                                 MDButton:
                                     style: "filled"
                                     on_release: app.toggle_service()
+                                    MDButtonIcon:
+                                        id: dash_toggle_ico
+                                        icon: "stop-circle-outline"
                                     MDButtonText:
                                         id: dash_toggle_txt
                                         text: "Stop Service"
                                 MDButton:
                                     style: "tonal"
                                     on_release: app.refresh_all()
+                                    MDButtonIcon:
+                                        icon: "refresh"
                                     MDButtonText:
                                         text: "Refresh"
+                                MDButton:
+                                    style: "tonal"
+                                    on_release: app.toggle_autoplay()
+                                    MDButtonIcon:
+                                        icon: "play-speed"
+                                    MDButtonText:
+                                        id: dash_autoplay_txt
+                                        text: "Autoplay: ON"
 
                     MDCard:
                         style: "elevated"
@@ -275,6 +293,8 @@ MDBoxLayout:
                                 MDButton:
                                     style: "filled"
                                     on_release: app.check_updates()
+                                    MDButtonIcon:
+                                        icon: "update"
                                     MDButtonText:
                                         text: "Check for Updates"
                                 MDButton:
@@ -282,6 +302,8 @@ MDBoxLayout:
                                     style: "tonal"
                                     disabled: True
                                     on_release: app.open_update_url()
+                                    MDButtonIcon:
+                                        icon: "download"
                                     MDButtonText:
                                         text: "Download APK"
 
@@ -308,44 +330,99 @@ MDBoxLayout:
                                 MDButtonText:
                                     text: "Save Settings"
 
+                    MDCard:
+                        style: "elevated"
+                        padding: dp(14)
+                        radius: [dp(14)]
+                        adaptive_height: True
+                        MDBoxLayout:
+                            orientation: "vertical"
+                            spacing: dp(8)
+                            adaptive_height: True
+                            MDLabel:
+                                text: "Appearance & Autoplay"
+                                bold: True
+                                adaptive_height: True
+                            MDBoxLayout:
+                                spacing: dp(8)
+                                adaptive_height: True
+                                MDButton:
+                                    style: "filled"
+                                    on_release: app.toggle_theme()
+                                    MDButtonIcon:
+                                        icon: "theme-light-dark"
+                                    MDButtonText:
+                                        id: theme_toggle_txt
+                                        text: "Theme: Dark"
+                                MDButton:
+                                    style: "tonal"
+                                    on_release: app.toggle_autoplay()
+                                    MDButtonIcon:
+                                        icon: "play-speed"
+                                    MDButtonText:
+                                        id: settings_autoplay_txt
+                                        text: "Auto-start: ON"
+                                MDButton:
+                                    style: "tonal"
+                                    on_release: app.toggle_autoboot()
+                                    MDButtonIcon:
+                                        icon: "power"
+                                    MDButtonText:
+                                        id: settings_autoboot_txt
+                                        text: "On Boot: ON"
+
     MDBoxLayout:
         adaptive_height: True
         padding: [dp(4), dp(4)]
         spacing: dp(2)
-        md_bg_color: 1, 1, 1, 1
+        md_bg_color: (0.105, 0.114, 0.141, 1) if app.dark_mode else (1, 1, 1, 1)
         MDButton:
             style: "text"
             on_release: app.switch_tab("dashboard")
+            MDButtonIcon:
+                icon: "view-dashboard"
             MDButtonText:
                 text: "Home"
         MDButton:
             style: "text"
             on_release: app.switch_tab("providers")
+            MDButtonIcon:
+                icon: "robot-outline"
             MDButtonText:
                 text: "Agents"
         MDButton:
             style: "text"
             on_release: app.switch_tab("history")
+            MDButtonIcon:
+                icon: "history"
             MDButtonText:
                 text: "History"
         MDButton:
             style: "text"
             on_release: app.switch_tab("environment")
+            MDButtonIcon:
+                icon: "linux"
             MDButtonText:
                 text: "Linux"
         MDButton:
             style: "text"
             on_release: app.switch_tab("terminal")
+            MDButtonIcon:
+                icon: "console"
             MDButtonText:
                 text: "Term"
         MDButton:
             style: "text"
             on_release: app.switch_tab("devices")
+            MDButtonIcon:
+                icon: "bluetooth-connect"
             MDButtonText:
                 text: "Devices"
         MDButton:
             style: "text"
             on_release: app.switch_tab("settings")
+            MDButtonIcon:
+                icon: "cog"
             MDButtonText:
                 text: "Settings"
 """
@@ -368,25 +445,28 @@ if HAS_KIVYMD:
 
     class NoteCompleteCompanionApp(MDApp):
         app_version = APP_VERSION
+        dark_mode = True
 
         def __init__(self, **kwargs: Any) -> None:
             super().__init__(**kwargs)
             self.title = f"{APP_NAME} v{APP_VERSION}"
             self.runtime = CompanionRuntime(bind=DEFAULT_BIND, port=DEFAULT_PORT)
             self.server = CompanionServer(self.runtime)
+            self.dark_mode = bool(self.runtime.dark_mode)
             self._latest_download_url = f"https://github.com/{GITHUB_REPO}/releases/latest"
 
         def build(self):
             self.theme_cls.primary_palette = "Blue"
-            self.theme_cls.theme_style = "Light"
+            self.theme_cls.theme_style = "Dark" if self.dark_mode else "Light"
             return Builder.load_string(KV)
 
         def on_start(self) -> None:
-            if not _start_android_service():
-                try:
-                    self.server.start(blocking=False)
-                except OSError:
-                    pass
+            if self.runtime.auto_start:
+                if not _start_android_service():
+                    try:
+                        self.server.start(blocking=False)
+                    except OSError:
+                        pass
             self.refresh_all()
 
         def on_stop(self) -> None:
@@ -416,6 +496,11 @@ if HAS_KIVYMD:
                 f"Active sessions: {running_sessions} · Paired devices: {len(devices)}"
             )
             self.root.ids.dash_toggle_txt.text = "Stop Service" if self.server.running else "Start Service"
+            self.root.ids.dash_toggle_ico.icon = "stop-circle-outline" if self.server.running else "play-circle-outline"
+            self.root.ids.dash_autoplay_txt.text = f"Autoplay: {'ON' if self.runtime.auto_start else 'OFF'}"
+            self.root.ids.settings_autoplay_txt.text = f"Auto-start: {'ON' if self.runtime.auto_start else 'OFF'}"
+            self.root.ids.settings_autoboot_txt.text = f"On Boot: {'ON' if self.runtime.auto_boot else 'OFF'}"
+            self.root.ids.theme_toggle_txt.text = f"Theme: {'Dark' if self.dark_mode else 'Light'}"
             addrs = [env["addresses"]["localhost"], *env["addresses"]["lan"]]
             self.root.ids.dash_addresses.text = "Endpoints: " + ", ".join(addrs)
 
@@ -428,10 +513,18 @@ if HAS_KIVYMD:
             )
 
             # Providers
+            provider_icons = {
+                "claude": "robot-excited-outline",
+                "codex": "code-braces",
+                "opencode": "console-line",
+                "gemini": "creation",
+                "shell": "linux",
+            }
             pbox = self.root.ids.providers_box
             pbox.clear_widgets()
             for p in self.runtime.providers():
                 item = MDListItem(
+                    MDListItemLeadingIcon(icon=provider_icons.get(p["id"], "robot-outline")),
                     MDListItemHeadlineText(text=f"{p['name']} ({p['cli']})"),
                     MDListItemSupportingText(
                         text=f"Status: {'Installed' if p['installed'] else 'Not installed'} · {p.get('installCommand') or 'Built-in'}"
@@ -509,6 +602,25 @@ if HAS_KIVYMD:
 
         def save_settings(self) -> None:
             self.runtime.euro_office_url = self.root.ids.office_url_input.text.strip()
+            self.runtime._save_state()
+            self.refresh_all()
+
+        def toggle_theme(self) -> None:
+            self.dark_mode = not self.dark_mode
+            self.runtime.dark_mode = self.dark_mode
+            self.theme_cls.theme_style = "Dark" if self.dark_mode else "Light"
+            self.runtime._save_state()
+            self.refresh_all()
+
+        def toggle_autoplay(self) -> None:
+            self.runtime.auto_start = not self.runtime.auto_start
+            self.runtime._save_state()
+            if self.runtime.auto_start and not self.server.running:
+                self.server.start(blocking=False)
+            self.refresh_all()
+
+        def toggle_autoboot(self) -> None:
+            self.runtime.auto_boot = not self.runtime.auto_boot
             self.runtime._save_state()
             self.refresh_all()
 

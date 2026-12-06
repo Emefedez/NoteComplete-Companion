@@ -259,6 +259,9 @@ class CompanionRuntime:
         self.require_auth = require_auth
         self.euro_office_url = euro_office_url or os.environ.get("EURO_OFFICE_URL", "")
         self.bluetooth_enabled = True
+        self.auto_start = True
+        self.auto_boot = True
+        self.dark_mode = True
         self.device_name = socket.gethostname() or "Android Companion"
 
         self._lock = threading.RLock()
@@ -282,6 +285,12 @@ class CompanionRuntime:
                 self._sessions[sid] = sess
             if data.get("euro_office_url") and not self.euro_office_url:
                 self.euro_office_url = data["euro_office_url"]
+            if "auto_start" in data:
+                self.auto_start = bool(data["auto_start"])
+            if "auto_boot" in data:
+                self.auto_boot = bool(data["auto_boot"])
+            if "dark_mode" in data:
+                self.dark_mode = bool(data["dark_mode"])
         except Exception:
             pass
 
@@ -292,6 +301,9 @@ class CompanionRuntime:
                 "devices": self._devices,
                 "sessions": {k: v for k, v in list(self._sessions.items())[-100:]},
                 "euro_office_url": self.euro_office_url,
+                "auto_start": self.auto_start,
+                "auto_boot": self.auto_boot,
+                "dark_mode": self.dark_mode,
             }
             tmp.write_text(json.dumps(payload, indent=2), encoding="utf-8")
             os.replace(tmp, self._state_file)
