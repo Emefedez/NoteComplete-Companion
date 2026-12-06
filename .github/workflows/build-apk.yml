@@ -126,18 +126,30 @@ jobs:
               print("python-for-android not yet unpacked; skipping pre-build manifest patch")
           else:
               patched = 0
-              pat = re.compile(r'<service\b(?=[^>]*Service\{\{)')
+              pat_legacy = re.compile(r'<service\b(?=[^>]*Service\{\{)')
+              pat_modern = re.compile(
+                  r'(\{%\s*if\s+foreground_type\s*%\}\s*android:foregroundServiceType="\{\{\s*foreground_type\s*\}\}"\s*)(\{%\s*endif\s*%\})'
+              )
               for tmpl in base.rglob("AndroidManifest.tmpl.xml"):
                   src = tmpl.read_text(encoding="utf-8")
-                  if "Service{{" in src and "foregroundServiceType" not in src:
-                      updated, count = pat.subn(
+                  if 'android:foregroundServiceType="dataSync"' in src:
+                      continue
+                  if pat_modern.search(src):
+                      updated, count = pat_modern.subn(
+                          r'\1{% else %}\n                 android:foregroundServiceType="dataSync"\n                 \2',
+                          src,
+                      )
+                  elif "Service{{" in src and "foregroundServiceType" not in src:
+                      updated, count = pat_legacy.subn(
                           '<service android:foregroundServiceType="dataSync"',
                           src,
                       )
-                      if count:
-                          tmpl.write_text(updated, encoding="utf-8")
-                          print(f"Patched {tmpl} ({count} service tag(s))")
-                          patched += 1
+                  else:
+                      continue
+                  if count:
+                      tmpl.write_text(updated, encoding="utf-8")
+                      print(f"Patched {tmpl} ({count} service tag(s))")
+                      patched += 1
               print(f"Manifest template patch complete ({patched} file(s) updated)")
           PY
 
