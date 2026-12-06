@@ -7,7 +7,7 @@ source.dir = .
 source.include_exts = py,png,jpg,kv,atlas,sh,svg,json
 source.exclude_dirs = tests,bin,.git,.github,.buildozer,docs
 
-version = 0.1.2
+version = 0.1.3
 
 requirements = python3==3.11.5,hostpython3==3.11.5,kivy==2.3.0,kivymd==2.0.0,materialyoucolor==3.1.0,materialshapes,asyncgui,asynckivy,pillow,pygments,pyjnius,requests,urllib3,certifi
 
@@ -18,8 +18,8 @@ presplash.color = #087bff
 orientation = portrait
 fullscreen = 0
 
-# Sticky Android Foreground Service so the backend stays alive when the GUI is closed
-services = companion:service/main.py:sticky
+# Android Foreground Service so the backend stays alive when the GUI is closed
+services = companion:service/main.py
 
 # Android permissions (HTTP bridge, Foreground Service, Bluetooth discovery)
 android.permissions = INTERNET,ACCESS_NETWORK_STATE,ACCESS_WIFI_STATE,FOREGROUND_SERVICE,FOREGROUND_SERVICE_DATA_SYNC,WAKE_LOCK,POST_NOTIFICATIONS,BLUETOOTH,BLUETOOTH_ADMIN,BLUETOOTH_SCAN,BLUETOOTH_CONNECT,BLUETOOTH_ADVERTISE,ACCESS_FINE_LOCATION

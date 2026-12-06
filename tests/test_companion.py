@@ -140,6 +140,26 @@ class TestCompanionServer(unittest.TestCase):
         self.assertEqual(cur["status"], "completed")
         self.assertIn("ok-companion", cur["output"])
 
+    def test_start_idempotent_and_localhost_service_stop(self) -> None:
+        # Calling start() again while running should be a no-op returning same bind/port
+        bind, port = self.srv.start(blocking=False)
+        self.assertEqual(port, self.port)
+        self.assertTrue(self.srv.running)
+
+        called = {"stop": False}
+        self.srv._on_stop = lambda: called.__setitem__("stop", True)
+
+        # POST /service/stop from localhost succeeds without bearer token even when require_auth=True
+        status, res = self._req("POST", "/service/stop")
+        self.assertEqual(status, 200)
+        self.assertTrue(res["ok"])
+        for _ in range(30):
+            if not self.srv.running:
+                break
+            time.sleep(0.05)
+        self.assertTrue(called["stop"])
+        self.assertFalse(self.srv.running)
+
 
 if __name__ == "__main__":
     unittest.main()

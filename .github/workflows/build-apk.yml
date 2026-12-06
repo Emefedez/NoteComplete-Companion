@@ -115,22 +115,54 @@ jobs:
             sed -i 's/version = "3.0.4"/version = "3.1.0"/' "$RECIPE"
           fi
 
+      - name: Patch p4a AndroidManifest template for Android 14+ foregroundServiceType
+        run: |
+          python3 - <<'PY'
+          import pathlib
+
+          base = pathlib.Path(".buildozer/android/platform/python-for-android")
+          if not base.exists():
+              print("python-for-android not yet unpacked; skipping pre-build manifest patch")
+          else:
+              patched = 0
+              for tmpl in base.rglob("AndroidManifest.tmpl.xml"):
+                  src = tmpl.read_text(encoding="utf-8")
+                  needle = '<service android:name=".Service{{ name }}"'
+                  if needle in src and 'foregroundServiceType' not in src:
+                      updated = src.replace(
+                          needle,
+                          '<service android:name=".Service{{ name }}" android:foregroundServiceType="dataSync"',
+                      )
+                      tmpl.write_text(updated, encoding="utf-8")
+                      print(f"Patched {tmpl}")
+                      patched += 1
+              print(f"Manifest template patch complete ({patched} file(s) updated)")
+          PY
+
       - name: Build Android APK
         run: |
           yes | buildozer -v android debug
 
-      - name: Verify KivyMD 2.0 & materialyoucolor 3.1.0 are bundled inside APK
+      - name: Verify KivyMD 2.0, materialyoucolor 3.1.0 & Android 14+ service manifest inside APK
         run: |
           APK_FILE=$(ls -1 bin/*.apk | head -n 1)
           python3 - "$APK_FILE" <<'PY'
           import gzip, io, sys, tarfile, zipfile
           with zipfile.ZipFile(sys.argv[1]) as zf:
               bundle = zf.read("lib/arm64-v8a/libpybundle.so")
+              manifest = zf.read("AndroidManifest.xml")
           with tarfile.open(fileobj=io.BytesIO(gzip.decompress(bundle))) as tf:
               names = tf.getnames()
           for needle in ("kivymd/app", "materialyoucolor/dynamiccolor/color_spec", "materialshapes", "asyncgui", "asynckivy"):
               assert any(needle in n for n in names), f"Missing {needle} in APK libpybundle.so!"
-          print("APK bundle verification OK:", len(names), "entries")
+          has_fg_type = (
+              b"foregroundServiceType" in manifest
+              or "foregroundServiceType".encode("utf-16le") in manifest
+              or b"dataSync" in manifest
+              or "dataSync".encode("utf-16le") in manifest
+          )
+          assert has_fg_type, "Missing foregroundServiceType/dataSync in APK AndroidManifest.xml!"
+          print("APK bundle & manifest verification OK:", len(names), "entries")
           PY
 
       - name: Upload APK artifact

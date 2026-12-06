@@ -19,6 +19,7 @@ import os
 import sys
 import threading
 import traceback
+import urllib.request
 import webbrowser
 from pathlib import Path
 from typing import Any
@@ -103,6 +104,7 @@ MDBoxLayout:
                                 spacing: dp(8)
                                 adaptive_height: True
                                 MDButton:
+                                    id: dash_toggle_btn
                                     style: "filled"
                                     on_release: app.toggle_service()
                                     MDButtonIcon:
@@ -112,13 +114,18 @@ MDBoxLayout:
                                         id: dash_toggle_txt
                                         text: "Stop Service"
                                 MDButton:
+                                    id: dash_refresh_btn
                                     style: "tonal"
                                     on_release: app.refresh_all()
                                     MDButtonIcon:
                                         icon: "refresh"
                                     MDButtonText:
                                         text: "Refresh"
+                            MDBoxLayout:
+                                spacing: dp(8)
+                                adaptive_height: True
                                 MDButton:
+                                    id: dash_autoplay_btn
                                     style: "tonal"
                                     on_release: app.toggle_autoplay()
                                     MDButtonIcon:
@@ -215,7 +222,6 @@ MDBoxLayout:
                     MDLabel:
                         id: term_output
                         text: "NoteComplete Companion Shell ready.\\n"
-                        font_name: "RobotoMono-Regular"
                         adaptive_height: True
                         size_hint_y: None
                 MDBoxLayout:
@@ -223,9 +229,10 @@ MDBoxLayout:
                     adaptive_height: True
                     MDTextField:
                         id: term_input
-                        hint_text: "Enter shell command (e.g. uname -a)"
                         multiline: False
                         on_text_validate: app.exec_terminal()
+                        MDTextFieldHintText:
+                            text: "Enter shell command (e.g. uname -a)"
                     MDButton:
                         style: "filled"
                         on_release: app.exec_terminal()
@@ -336,8 +343,9 @@ MDBoxLayout:
                                 adaptive_height: True
                             MDTextField:
                                 id: office_url_input
-                                hint_text: "Euro-Office Document Server URL (optional)"
                                 multiline: False
+                                MDTextFieldHintText:
+                                    text: "Euro-Office Document Server URL (optional)"
                             MDButton:
                                 style: "tonal"
                                 on_release: app.save_settings()
@@ -376,6 +384,9 @@ MDBoxLayout:
                                     MDButtonText:
                                         id: settings_autoplay_txt
                                         text: "Auto-start: ON"
+                            MDBoxLayout:
+                                spacing: dp(8)
+                                adaptive_height: True
                                 MDButton:
                                     style: "tonal"
                                     on_release: app.toggle_autoboot()
@@ -385,60 +396,73 @@ MDBoxLayout:
                                         id: settings_autoboot_txt
                                         text: "On Boot: ON"
 
-    MDBoxLayout:
-        adaptive_height: True
-        padding: [dp(4), dp(4)]
-        spacing: dp(2)
+    MDScrollView:
+        do_scroll_x: True
+        do_scroll_y: False
+        size_hint_y: None
+        height: dp(54)
         md_bg_color: (0.105, 0.114, 0.141, 1) if app.dark_mode else (1, 1, 1, 1)
-        MDButton:
-            style: "text"
-            on_release: app.switch_tab("dashboard")
-            MDButtonIcon:
-                icon: "view-dashboard"
-            MDButtonText:
-                text: "Home"
-        MDButton:
-            style: "text"
-            on_release: app.switch_tab("providers")
-            MDButtonIcon:
-                icon: "robot-outline"
-            MDButtonText:
-                text: "Agents"
-        MDButton:
-            style: "text"
-            on_release: app.switch_tab("history")
-            MDButtonIcon:
-                icon: "history"
-            MDButtonText:
-                text: "History"
-        MDButton:
-            style: "text"
-            on_release: app.switch_tab("environment")
-            MDButtonIcon:
-                icon: "linux"
-            MDButtonText:
-                text: "Linux"
-        MDButton:
-            style: "text"
-            on_release: app.switch_tab("terminal")
-            MDButtonIcon:
-                icon: "console"
-            MDButtonText:
-                text: "Term"
-        MDButton:
-            style: "text"
-            on_release: app.switch_tab("devices")
-            MDButtonIcon:
-                icon: "bluetooth-connect"
-            MDButtonText:
-                text: "Devices"
-        MDButton:
-            style: "text"
-            on_release: app.switch_tab("settings")
-            MDButtonIcon:
-                icon: "cog"
-            MDButtonText:
-                text: "Settings"
+        MDBoxLayout:
+            adaptive_width: True
+            size_hint_y: 1
+            padding: [dp(4), dp(4)]
+            spacing: dp(2)
+            MDButton:
+                id: nav_dashboard_btn
+                style: "text"
+                on_release: app.switch_tab("dashboard")
+                MDButtonIcon:
+                    icon: "view-dashboard"
+                MDButtonText:
+                    text: "Home"
+            MDButton:
+                id: nav_providers_btn
+                style: "text"
+                on_release: app.switch_tab("providers")
+                MDButtonIcon:
+                    icon: "robot-outline"
+                MDButtonText:
+                    text: "Agents"
+            MDButton:
+                id: nav_history_btn
+                style: "text"
+                on_release: app.switch_tab("history")
+                MDButtonIcon:
+                    icon: "history"
+                MDButtonText:
+                    text: "History"
+            MDButton:
+                id: nav_environment_btn
+                style: "text"
+                on_release: app.switch_tab("environment")
+                MDButtonIcon:
+                    icon: "linux"
+                MDButtonText:
+                    text: "Linux"
+            MDButton:
+                id: nav_terminal_btn
+                style: "text"
+                on_release: app.switch_tab("terminal")
+                MDButtonIcon:
+                    icon: "console"
+                MDButtonText:
+                    text: "Term"
+            MDButton:
+                id: nav_devices_btn
+                style: "text"
+                on_release: app.switch_tab("devices")
+                MDButtonIcon:
+                    icon: "bluetooth-connect"
+                MDButtonText:
+                    text: "Devices"
+            MDButton:
+                id: nav_settings_btn
+                style: "text"
+                on_release: app.switch_tab("settings")
+                MDButtonIcon:
+                    icon: "cog"
+                MDButtonText:
+                    text: "Settings"
 """
 
 
@@ -479,6 +503,20 @@ def _port_open(port: int = DEFAULT_PORT, timeout: float = 0.25) -> bool:
         return False
 
 
+def _stop_localhost_service(port: int = DEFAULT_PORT, timeout: float = 0.4) -> None:
+    try:
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{int(port)}/service/stop",
+            data=b"{}",
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=timeout):
+            pass
+    except Exception:
+        pass
+
+
 def _write_crash_log(text: str) -> str:
     try:
         path = default_home() / "companion-crash.log"
@@ -488,16 +526,48 @@ def _write_crash_log(text: str) -> str:
         return ""
 
 
+def _write_error_log(action: str, tb_text: str) -> None:
+    try:
+        path = default_home() / "companion-error.log"
+        with path.open("a", encoding="utf-8") as fh:
+            fh.write(f"\n--- {action} ---\n{tb_text}\n")
+    except Exception:
+        pass
+
+
+def _guarded(fn):
+    """Wrap a UI callback so unexpected exceptions are logged and shown instead of crashing."""
+
+    def wrapper(self, *args: Any, **kwargs: Any):
+        try:
+            return fn(self, *args, **kwargs)
+        except Exception as exc:
+            _write_error_log(fn.__name__, traceback.format_exc())
+            try:
+                if getattr(self, "root", None) and "dash_status" in self.root.ids:
+                    self.root.ids.dash_status.text = f"Error in {fn.__name__}: {exc}"
+            except Exception:
+                pass
+            return None
+
+    wrapper.__name__ = fn.__name__
+    return wrapper
+
+
 def _run_fallback(error_text: str) -> None:
     """Plain-Kivy screen (no KivyMD) that shows the error instead of closing silently."""
     log_path = _write_crash_log(error_text)
-    try:
-        threading.Thread(
-            target=lambda: CompanionServer(CompanionRuntime(bind=DEFAULT_BIND, port=DEFAULT_PORT)).start(blocking=True),
-            daemon=True,
-        ).start()
-    except Exception:
-        pass
+    if not _port_open(DEFAULT_PORT):
+        def _start_fallback_server() -> None:
+            try:
+                CompanionServer(CompanionRuntime(bind=DEFAULT_BIND, port=DEFAULT_PORT)).start(blocking=True)
+            except Exception:
+                pass
+
+        try:
+            threading.Thread(target=_start_fallback_server, daemon=True).start()
+        except Exception:
+            pass
     from kivy.app import App
     from kivy.uix.boxlayout import BoxLayout
     from kivy.uix.label import Label
@@ -541,26 +611,42 @@ if HAS_KIVYMD:
             self.server = CompanionServer(self.runtime)
             self.dark_mode = bool(self.runtime.dark_mode)
             self._latest_download_url = f"https://github.com/{GITHUB_REPO}/releases/latest"
+            self._refresh_ev = None
 
         def build(self):
             self.theme_cls.primary_palette = "Blue"
             self.theme_cls.theme_style = "Dark" if self.dark_mode else "Light"
             return Builder.load_string(KV)
 
+        def _cancel_refresh(self) -> None:
+            if self._refresh_ev is not None:
+                try:
+                    self._refresh_ev.cancel()
+                except Exception:
+                    pass
+                self._refresh_ev = None
+
+        def _start_service_safe(self) -> None:
+            if self._service_running():
+                return
+            if not _start_android_service():
+                try:
+                    self.server.start(blocking=False)
+                except OSError:
+                    pass
+
         def on_start(self) -> None:
             if self.runtime.auto_start:
-                if not _start_android_service():
-                    try:
-                        self.server.start(blocking=False)
-                    except OSError:
-                        pass
+                self._start_service_safe()
             self.refresh_all()
-            Clock.schedule_interval(lambda _dt: self.refresh_all(), 8)
+            self._cancel_refresh()
+            self._refresh_ev = Clock.schedule_interval(lambda _dt: self.refresh_all(), 8)
 
         def on_stop(self) -> None:
-            # Keep Android Foreground Service alive when GUI closes.
-            pass
+            # Keep Android Foreground Service alive when GUI closes, but stop UI polling.
+            self._cancel_refresh()
 
+        @_guarded
         def switch_tab(self, name: str) -> None:
             self.root.ids.sm.current = name
             self.refresh_all()
@@ -568,19 +654,21 @@ if HAS_KIVYMD:
         def _service_running(self) -> bool:
             return self.server.running or _port_open(self.runtime.port)
 
+        @_guarded
         def toggle_service(self) -> None:
             if self._service_running():
                 if self.server.running:
                     self.server.stop()
+                _stop_localhost_service(self.runtime.port)
                 _stop_android_service()
-            elif not _start_android_service():
-                try:
-                    self.server.start(blocking=False)
-                except OSError:
-                    pass
-            Clock.schedule_once(lambda _dt: self.refresh_all(), 0.6)
+            else:
+                self._start_service_safe()
+            Clock.schedule_once(lambda _dt: self.refresh_all(), 0.8)
 
+        @_guarded
         def refresh_all(self) -> None:
+            if not getattr(self, "root", None):
+                return
             env = self.runtime.environment()
             sessions = self.runtime.list_sessions()
             devices = self.runtime.list_devices()
@@ -693,10 +781,12 @@ if HAS_KIVYMD:
 
             self.root.ids.office_url_input.text = self.runtime.euro_office_url
 
+        @_guarded
         def generate_pair_code(self) -> None:
             info = self.runtime.create_pair_code()
             self.root.ids.pair_code_lbl.text = f"Pairing Code: {info['code']} (valid for 5 min)"
 
+        @_guarded
         def show_bt_descriptor(self) -> None:
             desc = self.runtime.bluetooth_descriptor()
             self.root.ids.pair_code_lbl.text = (
@@ -704,15 +794,29 @@ if HAS_KIVYMD:
                 f"Code: {desc['pairCode']} · Endpoints: {', '.join(desc['endpoints'][:2])}"
             )
 
+        @_guarded
         def exec_terminal(self) -> None:
             cmd = self.root.ids.term_input.text.strip()
             if not cmd:
                 return
             self.root.ids.term_input.text = ""
-            res = self.runtime.run_terminal(cmd)
-            out = f"$ {cmd}\n{res['stdout']}{res['stderr']}\n"
+            self.root.ids.term_output.text = (self.root.ids.term_output.text + f"$ {cmd}\n")[-12000:]
+
+            def _worker() -> None:
+                try:
+                    res = self.runtime.run_terminal(cmd)
+                except Exception as exc:
+                    res = {"ok": False, "stdout": "", "stderr": str(exc), "exitCode": -1}
+                Clock.schedule_once(lambda _dt: self._apply_terminal_result(res), 0)
+
+            threading.Thread(target=_worker, daemon=True).start()
+
+        @_guarded
+        def _apply_terminal_result(self, res: dict[str, Any]) -> None:
+            out = f"{res.get('stdout', '')}{res.get('stderr', '')}\n"
             self.root.ids.term_output.text = (self.root.ids.term_output.text + out)[-12000:]
 
+        @_guarded
         def launch_provider(self, provider_id: str) -> None:
             provider = next((p for p in self.runtime.providers() if p["id"] == provider_id), None)
             if not provider:
@@ -740,6 +844,7 @@ if HAS_KIVYMD:
 
             threading.Thread(target=_worker, daemon=True).start()
 
+        @_guarded
         def _apply_provider_result(self, name: str, cmd: str, res: dict[str, Any]) -> None:
             out = f"$ {cmd}\n{res.get('stdout', '')}{res.get('stderr', '')}\n"
             self.root.ids.term_output.text = (self.root.ids.term_output.text + out)[-12000:]
@@ -752,16 +857,31 @@ if HAS_KIVYMD:
                 )
             self.refresh_all()
 
+        @_guarded
         def run_bootstrap(self) -> None:
             script = Path(__file__).resolve().parent / "linux-bootstrap" / "setup-linux-env.sh"
-            res = self.runtime.run_terminal(f"sh '{script}'")
-            self.root.ids.env_details.text = (res["stdout"] or res["stderr"] or "Bootstrap finished.")[:1500]
+            self.root.ids.env_details.text = "Running Linux bootstrap..."
 
+            def _worker() -> None:
+                try:
+                    res = self.runtime.run_terminal(f"sh '{script}'")
+                except Exception as exc:
+                    res = {"ok": False, "stdout": "", "stderr": str(exc), "exitCode": -1}
+                Clock.schedule_once(lambda _dt: self._apply_bootstrap_result(res), 0)
+
+            threading.Thread(target=_worker, daemon=True).start()
+
+        @_guarded
+        def _apply_bootstrap_result(self, res: dict[str, Any]) -> None:
+            self.root.ids.env_details.text = (res.get("stdout") or res.get("stderr") or "Bootstrap finished.")[:1500]
+
+        @_guarded
         def save_settings(self) -> None:
             self.runtime.euro_office_url = self.root.ids.office_url_input.text.strip()
             self.runtime._save_state()
             self.refresh_all()
 
+        @_guarded
         def toggle_theme(self) -> None:
             self.dark_mode = not self.dark_mode
             self.runtime.dark_mode = self.dark_mode
@@ -769,27 +889,34 @@ if HAS_KIVYMD:
             self.runtime._save_state()
             self.refresh_all()
 
+        @_guarded
         def toggle_autoplay(self) -> None:
             self.runtime.auto_start = not self.runtime.auto_start
             self.runtime._save_state()
-            if self.runtime.auto_start and not self.server.running:
-                self.server.start(blocking=False)
+            if self.runtime.auto_start and not self._service_running():
+                self._start_service_safe()
             self.refresh_all()
 
+        @_guarded
         def toggle_autoboot(self) -> None:
             self.runtime.auto_boot = not self.runtime.auto_boot
             self.runtime._save_state()
             self.refresh_all()
 
+        @_guarded
         def check_updates(self) -> None:
             self.root.ids.update_status_lbl.text = "Checking GitHub Releases..."
 
             def _worker() -> None:
-                res = check_for_updates()
+                try:
+                    res = check_for_updates()
+                except Exception as exc:
+                    res = {"ok": False, "error": str(exc)}
                 Clock.schedule_once(lambda _dt: self._apply_update_result(res), 0)
 
             threading.Thread(target=_worker, daemon=True).start()
 
+        @_guarded
         def _apply_update_result(self, res: dict[str, Any]) -> None:
             if not res.get("ok"):
                 self.root.ids.update_status_lbl.text = f"Update check failed: {res.get('error')}"
@@ -806,6 +933,7 @@ if HAS_KIVYMD:
                 )
                 self.root.ids.download_apk_btn.disabled = not bool(res.get("apk_url"))
 
+        @_guarded
         def open_update_url(self) -> None:
             webbrowser.open(self._latest_download_url)
 
@@ -814,9 +942,16 @@ def main() -> None:
     if not HAS_KIVYMD:
         _run_fallback(KIVYMD_ERROR or "KivyMD could not be imported.")
         return
+    app = None
     try:
-        NoteCompleteCompanionApp().run()
+        app = NoteCompleteCompanionApp()
+        app.run()
     except Exception:
+        if app is not None:
+            try:
+                app._cancel_refresh()
+            except Exception:
+                pass
         _run_fallback(traceback.format_exc())
 
 

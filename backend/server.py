@@ -28,7 +28,7 @@ import uuid
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 from urllib.parse import parse_qs, urlparse
 
 from updater import check_for_updates
@@ -804,7 +804,7 @@ class CompanionRuntime:
         }
 
 
-def make_handler(runtime: CompanionRuntime):
+def make_handler(runtime: CompanionRuntime, on_stop: Callable[[], None] | None = None):
     class CompanionHTTPHandler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
 
@@ -894,6 +894,14 @@ def make_handler(runtime: CompanionRuntime):
         def do_POST(self) -> None:
             parsed = urlparse(self.path)
             path = parsed.path.rstrip("/") or "/"
+            if path == "/service/stop":
+                if self.client_address[0] not in ("127.0.0.1", "::1", "::ffff:127.0.0.1"):
+                    self._send_json(403, {"error": "Forbidden: localhost only"})
+                    return
+                self._send_json(200, {"ok": True})
+                if on_stop is not None:
+                    threading.Thread(target=on_stop, daemon=True).start()
+                return
             if not self._check_auth(path):
                 return
             try:
@@ -1007,8 +1015,13 @@ def make_handler(runtime: CompanionRuntime):
 class CompanionServer:
     """Managed HTTP server wrapper usable from both the Foreground Service and KivyMD GUI."""
 
-    def __init__(self, runtime: CompanionRuntime | None = None) -> None:
+    def __init__(
+        self,
+        runtime: CompanionRuntime | None = None,
+        on_stop: Callable[[], None] | None = None,
+    ) -> None:
         self.runtime = runtime or CompanionRuntime()
+        self._on_stop = on_stop
         self._httpd: ThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
 
@@ -1016,11 +1029,23 @@ class CompanionServer:
     def running(self) -> bool:
         return self._httpd is not None
 
+    def _handle_stop_request(self) -> None:
+        if self._on_stop is not None:
+            try:
+                self._on_stop()
+            except Exception:
+                pass
+        self.stop()
+
     def start(self, blocking: bool = False) -> tuple[str, int]:
-        if self._httpd is None:
-            ThreadingHTTPServer.allow_reuse_address = True
-            self._httpd = ThreadingHTTPServer((self.runtime.bind, self.runtime.port), make_handler(self.runtime))
-            self.runtime.port = self._httpd.server_address[1]
+        if self.running:
+            return self.runtime.bind, self.runtime.port
+        ThreadingHTTPServer.allow_reuse_address = True
+        self._httpd = ThreadingHTTPServer(
+            (self.runtime.bind, self.runtime.port),
+            make_handler(self.runtime, on_stop=self._handle_stop_request),
+        )
+        self.runtime.port = self._httpd.server_address[1]
         if blocking:
             self._httpd.serve_forever(poll_interval=0.5)
         else:
@@ -1029,11 +1054,12 @@ class CompanionServer:
         return self.runtime.bind, self.runtime.port
 
     def stop(self) -> None:
-        if self._httpd is not None:
-            self._httpd.shutdown()
-            self._httpd.server_close()
-            self._httpd = None
-            self._thread = None
+        httpd = self._httpd
+        self._httpd = None
+        self._thread = None
+        if httpd is not None:
+            httpd.shutdown()
+            httpd.server_close()
 
 
 if __name__ == "__main__":

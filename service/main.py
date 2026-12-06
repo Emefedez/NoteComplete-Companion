@@ -16,8 +16,8 @@ from backend.server import CompanionRuntime, CompanionServer
 from version import APP_NAME, APP_VERSION, DEFAULT_BIND, DEFAULT_PORT
 
 
-def _start_android_foreground() -> None:
-    """Promote the Python-for-Android service to a Foreground Service with notification."""
+def _set_android_auto_restart(enabled: bool) -> None:
+    """Configure Python-for-Android service auto-restart flag when running on Android."""
     try:
         from jnius import autoclass  # type: ignore
 
@@ -25,18 +25,24 @@ def _start_android_foreground() -> None:
         service = PythonService.mService
         if service is None:
             return
-        service.setAutoRestartService(True)
+        service.setAutoRestartService(bool(enabled))
     except Exception:
         # Running outside Android (desktop/test) — no-op.
         pass
 
 
 def main() -> None:
-    _start_android_foreground()
     bind = os.environ.get("COMPANION_BIND", DEFAULT_BIND)
     port = int(os.environ.get("COMPANION_PORT", str(DEFAULT_PORT)))
     runtime = CompanionRuntime(bind=bind, port=port)
-    server = CompanionServer(runtime)
+    server: CompanionServer | None = None
+
+    def _on_stop() -> None:
+        _set_android_auto_restart(False)
+        if server is not None:
+            server.stop()
+
+    server = CompanionServer(runtime, on_stop=_on_stop)
     print(f"[{APP_NAME} Service v{APP_VERSION}] Starting on {bind}:{port}", flush=True)
     server.start(blocking=True)
 
