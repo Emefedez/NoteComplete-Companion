@@ -1,0 +1,75 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Run Companion unit tests
+        run: |
+          python3 -m py_compile version.py updater.py main.py backend/server.py service/main.py
+          python3 -m unittest discover -s tests -v
+
+  build-apk:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Cache Buildozer global dir
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.buildozer
+            .buildozer
+          key: buildozer-${{ runner.os }}-${{ hashFiles('buildozer.spec') }}
+          restore-keys: |
+            buildozer-${{ runner.os }}-
+
+      - name: Build Android APK with Buildozer
+        uses: ArtemSBulgakov/buildozer-action@v1
+        id: buildozer
+        with:
+          workdir: .
+          buildozer_version: stable
+          command: buildozer android debug
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: NoteComplete-Companion-apk
+          path: bin/*.apk
+          retention-days: 30
+
+      - name: Publish GitHub Release on Tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          APK_FILE=$(ls -1 bin/*.apk | head -n 1)
+          OUT_APK="NoteComplete-Companion-${TAG}.apk"
+          cp "$APK_FILE" "$OUT_APK"
+          gh release create "$TAG" "$OUT_APK" \
+            --title "NoteComplete Companion ${TAG}" \
+            --notes "NoteComplete Companion ${TAG}: Android APK with KivyMD 7-screen control panel, sticky Foreground Service, AI Agent Runtime API, Euro-Office bridge, Code & R runner, Bluetooth bootstrap pairing, and in-app GitHub Releases update checker." \
+            || gh release upload "$TAG" "$OUT_APK" --clobber

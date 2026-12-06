@@ -1,0 +1,1 @@
+"""NoteComplete Companion backend package."""

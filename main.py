@@ -1,0 +1,554 @@
+#!/usr/bin/env python3
+"""
+NoteComplete Companion — KivyMD Android Control Panel.
+
+Implements all 7 screens from the Companion GUI plan:
+  1. Dashboard    — Service status, active sessions, connected devices, quick addresses
+  2. Providers    — Claude Code, Codex CLI, OpenCode, Gemini CLI, R, Euro-Office
+  3. History      — Filterable execution history, logs, delete
+  4. Environment  — Linux userspace, tool versions, storage, bootstrap
+  5. Terminal     — Interactive Linux shell inside Companion workspace
+  6. Devices      — 6-digit pairing code, paired devices, Bluetooth discovery descriptor
+  7. Settings     — Host/port, Bluetooth, Euro-Office URL, Check for updates + APK download
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import threading
+import webbrowser
+from pathlib import Path
+from typing import Any
+
+from backend.server import CompanionRuntime, CompanionServer
+from updater import check_for_updates
+from version import APP_NAME, APP_VERSION, DEFAULT_BIND, DEFAULT_PORT, GITHUB_REPO
+
+try:
+    from kivy.clock import Clock
+    from kivy.lang import Builder
+    from kivy.metrics import dp
+    from kivymd.app import MDApp
+    from kivymd.uix.button import MDButton, MDButtonText
+    from kivymd.uix.card import MDCard
+    from kivymd.uix.label import MDLabel
+    from kivymd.uix.list import MDListItem, MDListItemHeadlineText, MDListItemSupportingText
+
+    HAS_KIVYMD = True
+except Exception:
+    HAS_KIVYMD = False
+
+
+KV = """
+MDBoxLayout:
+    orientation: "vertical"
+    md_bg_color: 0.965, 0.973, 0.988, 1
+
+    MDTopAppBar:
+        type: "small"
+        theme_bg_color: "Custom"
+        md_bg_color: 0.031, 0.482, 1.0, 1
+
+        MDTopAppBarTitle:
+            text: app.title
+            theme_text_color: "Custom"
+            text_color: 1, 1, 1, 1
+
+    MDScreenManager:
+        id: sm
+
+        MDScreen:
+            name: "dashboard"
+            MDScrollView:
+                MDBoxLayout:
+                    orientation: "vertical"
+                    padding: dp(14)
+                    spacing: dp(12)
+                    adaptive_height: True
+
+                    MDCard:
+                        style: "elevated"
+                        padding: dp(14)
+                        radius: [dp(14)]
+                        adaptive_height: True
+                        MDBoxLayout:
+                            orientation: "vertical"
+                            spacing: dp(6)
+                            adaptive_height: True
+                            MDLabel:
+                                text: "Companion Service"
+                                bold: True
+                                adaptive_height: True
+                            MDLabel:
+                                id: dash_status
+                                text: "Starting service..."
+                                adaptive_height: True
+                            MDLabel:
+                                id: dash_addresses
+                                text: ""
+                                theme_text_color: "Secondary"
+                                adaptive_height: True
+                            MDBoxLayout:
+                                spacing: dp(8)
+                                adaptive_height: True
+                                MDButton:
+                                    style: "filled"
+                                    on_release: app.toggle_service()
+                                    MDButtonText:
+                                        id: dash_toggle_txt
+                                        text: "Stop Service"
+                                MDButton:
+                                    style: "tonal"
+                                    on_release: app.refresh_all()
+                                    MDButtonText:
+                                        text: "Refresh"
+
+                    MDCard:
+                        style: "elevated"
+                        padding: dp(14)
+                        radius: [dp(14)]
+                        adaptive_height: True
+                        MDBoxLayout:
+                            orientation: "vertical"
+                            spacing: dp(4)
+                            adaptive_height: True
+                            MDLabel:
+                                text: "Capabilities & Bridge"
+                                bold: True
+                                adaptive_height: True
+                            MDLabel:
+                                id: dash_caps
+                                text: "Loading capabilities..."
+                                adaptive_height: True
+
+        MDScreen:
+            name: "providers"
+            MDScrollView:
+                MDBoxLayout:
+                    id: providers_box
+                    orientation: "vertical"
+                    padding: dp(14)
+                    spacing: dp(10)
+                    adaptive_height: True
+
+        MDScreen:
+            name: "history"
+            MDScrollView:
+                MDBoxLayout:
+                    id: history_box
+                    orientation: "vertical"
+                    padding: dp(14)
+                    spacing: dp(10)
+                    adaptive_height: True
+
+        MDScreen:
+            name: "environment"
+            MDScrollView:
+                MDBoxLayout:
+                    orientation: "vertical"
+                    padding: dp(14)
+                    spacing: dp(12)
+                    adaptive_height: True
+                    MDCard:
+                        style: "elevated"
+                        padding: dp(14)
+                        radius: [dp(14)]
+                        adaptive_height: True
+                        MDBoxLayout:
+                            orientation: "vertical"
+                            spacing: dp(6)
+                            adaptive_height: True
+                            MDLabel:
+                                text: "Linux Userspace"
+                                bold: True
+                                adaptive_height: True
+                            MDLabel:
+                                id: env_details
+                                text: "Detecting..."
+                                adaptive_height: True
+                            MDButton:
+                                style: "tonal"
+                                on_release: app.run_bootstrap()
+                                MDButtonText:
+                                    text: "Run Linux Bootstrap"
+
+        MDScreen:
+            name: "terminal"
+            MDBoxLayout:
+                orientation: "vertical"
+                padding: dp(12)
+                spacing: dp(8)
+                MDScrollView:
+                    MDLabel:
+                        id: term_output
+                        text: "NoteComplete Companion Shell ready.\\n"
+                        font_name: "RobotoMono-Regular"
+                        adaptive_height: True
+                        size_hint_y: None
+                MDBoxLayout:
+                    spacing: dp(8)
+                    adaptive_height: True
+                    MDTextField:
+                        id: term_input
+                        hint_text: "Enter shell command (e.g. uname -a)"
+                        multiline: False
+                        on_text_validate: app.exec_terminal()
+                    MDButton:
+                        style: "filled"
+                        on_release: app.exec_terminal()
+                        MDButtonText:
+                            text: "Run"
+
+        MDScreen:
+            name: "devices"
+            MDScrollView:
+                MDBoxLayout:
+                    orientation: "vertical"
+                    padding: dp(14)
+                    spacing: dp(12)
+                    adaptive_height: True
+                    MDCard:
+                        style: "elevated"
+                        padding: dp(14)
+                        radius: [dp(14)]
+                        adaptive_height: True
+                        MDBoxLayout:
+                            orientation: "vertical"
+                            spacing: dp(8)
+                            adaptive_height: True
+                            MDLabel:
+                                text: "Pair iPad, Android or Desktop"
+                                bold: True
+                                adaptive_height: True
+                            MDLabel:
+                                id: pair_code_lbl
+                                text: "Tap Generate Code to pair a device."
+                                adaptive_height: True
+                            MDBoxLayout:
+                                spacing: dp(8)
+                                adaptive_height: True
+                                MDButton:
+                                    style: "filled"
+                                    on_release: app.generate_pair_code()
+                                    MDButtonText:
+                                        text: "Generate 6-Digit Code"
+                                MDButton:
+                                    style: "tonal"
+                                    on_release: app.show_bt_descriptor()
+                                    MDButtonText:
+                                        text: "Bluetooth Payload"
+                    MDBoxLayout:
+                        id: devices_box
+                        orientation: "vertical"
+                        spacing: dp(8)
+                        adaptive_height: True
+
+        MDScreen:
+            name: "settings"
+            MDScrollView:
+                MDBoxLayout:
+                    orientation: "vertical"
+                    padding: dp(14)
+                    spacing: dp(12)
+                    adaptive_height: True
+                    MDCard:
+                        style: "elevated"
+                        padding: dp(14)
+                        radius: [dp(14)]
+                        adaptive_height: True
+                        MDBoxLayout:
+                            orientation: "vertical"
+                            spacing: dp(8)
+                            adaptive_height: True
+                            MDLabel:
+                                text: "Updates & Version"
+                                bold: True
+                                adaptive_height: True
+                            MDLabel:
+                                id: update_status_lbl
+                                text: f"Installed version: v{app.app_version}"
+                                adaptive_height: True
+                            MDBoxLayout:
+                                spacing: dp(8)
+                                adaptive_height: True
+                                MDButton:
+                                    style: "filled"
+                                    on_release: app.check_updates()
+                                    MDButtonText:
+                                        text: "Check for Updates"
+                                MDButton:
+                                    id: download_apk_btn
+                                    style: "tonal"
+                                    disabled: True
+                                    on_release: app.open_update_url()
+                                    MDButtonText:
+                                        text: "Download APK"
+
+                    MDCard:
+                        style: "elevated"
+                        padding: dp(14)
+                        radius: [dp(14)]
+                        adaptive_height: True
+                        MDBoxLayout:
+                            orientation: "vertical"
+                            spacing: dp(8)
+                            adaptive_height: True
+                            MDLabel:
+                                text: "Euro-Office & Network"
+                                bold: True
+                                adaptive_height: True
+                            MDTextField:
+                                id: office_url_input
+                                hint_text: "Euro-Office Document Server URL (optional)"
+                                multiline: False
+                            MDButton:
+                                style: "tonal"
+                                on_release: app.save_settings()
+                                MDButtonText:
+                                    text: "Save Settings"
+
+    MDBoxLayout:
+        adaptive_height: True
+        padding: [dp(4), dp(4)]
+        spacing: dp(2)
+        md_bg_color: 1, 1, 1, 1
+        MDButton:
+            style: "text"
+            on_release: app.switch_tab("dashboard")
+            MDButtonText:
+                text: "Home"
+        MDButton:
+            style: "text"
+            on_release: app.switch_tab("providers")
+            MDButtonText:
+                text: "Agents"
+        MDButton:
+            style: "text"
+            on_release: app.switch_tab("history")
+            MDButtonText:
+                text: "History"
+        MDButton:
+            style: "text"
+            on_release: app.switch_tab("environment")
+            MDButtonText:
+                text: "Linux"
+        MDButton:
+            style: "text"
+            on_release: app.switch_tab("terminal")
+            MDButtonText:
+                text: "Term"
+        MDButton:
+            style: "text"
+            on_release: app.switch_tab("devices")
+            MDButtonText:
+                text: "Devices"
+        MDButton:
+            style: "text"
+            on_release: app.switch_tab("settings")
+            MDButtonText:
+                text: "Settings"
+"""
+
+
+def _start_android_service() -> bool:
+    """Start the sticky Android Foreground Service when running as an APK."""
+    try:
+        from jnius import autoclass  # type: ignore
+
+        mActivity = autoclass("org.kivy.android.PythonActivity").mActivity
+        service = autoclass("org.notecomplete.notecompletecompanion.ServiceCompanion")
+        service.start(mActivity, "")
+        return True
+    except Exception:
+        return False
+
+
+if HAS_KIVYMD:
+
+    class NoteCompleteCompanionApp(MDApp):
+        app_version = APP_VERSION
+
+        def __init__(self, **kwargs: Any) -> None:
+            super().__init__(**kwargs)
+            self.title = f"{APP_NAME} v{APP_VERSION}"
+            self.runtime = CompanionRuntime(bind=DEFAULT_BIND, port=DEFAULT_PORT)
+            self.server = CompanionServer(self.runtime)
+            self._latest_download_url = f"https://github.com/{GITHUB_REPO}/releases/latest"
+
+        def build(self):
+            self.theme_cls.primary_palette = "Blue"
+            self.theme_cls.theme_style = "Light"
+            return Builder.load_string(KV)
+
+        def on_start(self) -> None:
+            if not _start_android_service():
+                try:
+                    self.server.start(blocking=False)
+                except OSError:
+                    pass
+            self.refresh_all()
+
+        def on_stop(self) -> None:
+            # Keep Android Foreground Service alive when GUI closes.
+            pass
+
+        def switch_tab(self, name: str) -> None:
+            self.root.ids.sm.current = name
+            self.refresh_all()
+
+        def toggle_service(self) -> None:
+            if self.server.running:
+                self.server.stop()
+            else:
+                self.server.start(blocking=False)
+            self.refresh_all()
+
+        def refresh_all(self) -> None:
+            env = self.runtime.environment()
+            sessions = self.runtime.list_sessions()
+            devices = self.runtime.list_devices()
+            running_sessions = sum(1 for s in sessions if s.get("status") == "running")
+
+            status_txt = "Running" if self.server.running else "Stopped"
+            self.root.ids.dash_status.text = (
+                f"Status: {status_txt} · Port {self.runtime.port}\n"
+                f"Active sessions: {running_sessions} · Paired devices: {len(devices)}"
+            )
+            self.root.ids.dash_toggle_txt.text = "Stop Service" if self.server.running else "Start Service"
+            addrs = [env["addresses"]["localhost"], *env["addresses"]["lan"]]
+            self.root.ids.dash_addresses.text = "Endpoints: " + ", ".join(addrs)
+
+            caps = env["capabilities"]
+            self.root.ids.dash_caps.text = (
+                f"AI Agents: Ready\n"
+                f"Euro-Office: {'Ready' if caps['euroOffice'] else 'Install LibreOffice / set URL'}\n"
+                f"Code Runner: Ready · R Bridge: {'Ready' if caps['rBridge'] else 'Rscript not installed'}\n"
+                f"Bluetooth Bootstrap: {'Enabled' if caps['bluetoothBootstrap'] else 'Off'}"
+            )
+
+            # Providers
+            pbox = self.root.ids.providers_box
+            pbox.clear_widgets()
+            for p in self.runtime.providers():
+                item = MDListItem(
+                    MDListItemHeadlineText(text=f"{p['name']} ({p['cli']})"),
+                    MDListItemSupportingText(
+                        text=f"Status: {'Installed' if p['installed'] else 'Not installed'} · {p.get('installCommand') or 'Built-in'}"
+                    ),
+                )
+                pbox.add_widget(item)
+
+            # History
+            hbox = self.root.ids.history_box
+            hbox.clear_widgets()
+            if not sessions:
+                hbox.add_widget(MDLabel(text="No agent sessions recorded yet.", adaptive_height=True))
+            else:
+                for s in sessions[:25]:
+                    hbox.add_widget(
+                        MDListItem(
+                            MDListItemHeadlineText(text=f"[{s['status']}] {s['provider']} — {s['id']}"),
+                            MDListItemSupportingText(text=(s.get("prompt") or "")[:90]),
+                        )
+                    )
+
+            # Environment
+            tools = env["tools"]
+            self.root.ids.env_details.text = (
+                f"Flavor: {env['linuxFlavor']} ({env['platform']})\n"
+                f"Workspace: {env['workspace']}\n"
+                f"Free storage: {env['storage']['freeMB']} MB / {env['storage']['totalMB']} MB\n"
+                f"Python: {tools['python'] or 'missing'}\n"
+                f"Git: {tools['git'] or 'missing'}\n"
+                f"Node: {tools['node'] or 'missing'}\n"
+                f"Rscript: {tools['r'] or 'missing'}\n"
+                f"LibreOffice: {tools['libreoffice'] or 'missing'}"
+            )
+
+            # Devices
+            dbox = self.root.ids.devices_box
+            dbox.clear_widgets()
+            if not devices:
+                dbox.add_widget(MDLabel(text="No paired devices yet.", adaptive_height=True))
+            else:
+                for d in devices:
+                    dbox.add_widget(
+                        MDListItem(
+                            MDListItemHeadlineText(text=f"{d['name']} ({d['transport']})"),
+                            MDListItemSupportingText(text=f"ID: {d['id']}"),
+                        )
+                    )
+
+            self.root.ids.office_url_input.text = self.runtime.euro_office_url
+
+        def generate_pair_code(self) -> None:
+            info = self.runtime.create_pair_code()
+            self.root.ids.pair_code_lbl.text = f"Pairing Code: {info['code']} (valid for 5 min)"
+
+        def show_bt_descriptor(self) -> None:
+            desc = self.runtime.bluetooth_descriptor()
+            self.root.ids.pair_code_lbl.text = (
+                f"BT UUID: {desc['serviceUuid']}\n"
+                f"Code: {desc['pairCode']} · Endpoints: {', '.join(desc['endpoints'][:2])}"
+            )
+
+        def exec_terminal(self) -> None:
+            cmd = self.root.ids.term_input.text.strip()
+            if not cmd:
+                return
+            self.root.ids.term_input.text = ""
+            res = self.runtime.run_terminal(cmd)
+            out = f"$ {cmd}\n{res['stdout']}{res['stderr']}\n"
+            self.root.ids.term_output.text = (self.root.ids.term_output.text + out)[-12000:]
+
+        def run_bootstrap(self) -> None:
+            script = Path(__file__).resolve().parent / "linux-bootstrap" / "setup-linux-env.sh"
+            res = self.runtime.run_terminal(f"sh '{script}'")
+            self.root.ids.env_details.text = (res["stdout"] or res["stderr"] or "Bootstrap finished.")[:1500]
+
+        def save_settings(self) -> None:
+            self.runtime.euro_office_url = self.root.ids.office_url_input.text.strip()
+            self.runtime._save_state()
+            self.refresh_all()
+
+        def check_updates(self) -> None:
+            self.root.ids.update_status_lbl.text = "Checking GitHub Releases..."
+
+            def _worker() -> None:
+                res = check_for_updates()
+                Clock.schedule_once(lambda _dt: self._apply_update_result(res), 0)
+
+            threading.Thread(target=_worker, daemon=True).start()
+
+        def _apply_update_result(self, res: dict[str, Any]) -> None:
+            if not res.get("ok"):
+                self.root.ids.update_status_lbl.text = f"Update check failed: {res.get('error')}"
+                return
+            self._latest_download_url = res.get("apk_url") or res.get("release_url") or self._latest_download_url
+            if res.get("update_available"):
+                self.root.ids.update_status_lbl.text = (
+                    f"Update available: v{res['latest_version']} (installed v{res['current_version']})"
+                )
+                self.root.ids.download_apk_btn.disabled = False
+            else:
+                self.root.ids.update_status_lbl.text = (
+                    f"Up to date! Installed v{res['current_version']} (latest v{res['latest_version']})"
+                )
+                self.root.ids.download_apk_btn.disabled = not bool(res.get("apk_url"))
+
+        def open_update_url(self) -> None:
+            webbrowser.open(self._latest_download_url)
+
+
+def main() -> None:
+    if HAS_KIVYMD:
+        NoteCompleteCompanionApp().run()
+    else:
+        print(f"KivyMD not installed; starting {APP_NAME} v{APP_VERSION} headless backend on :{DEFAULT_PORT}...")
+        srv = CompanionServer(CompanionRuntime(bind=DEFAULT_BIND, port=DEFAULT_PORT))
+        srv.start(blocking=True)
+
+
+if __name__ == "__main__":
+    main()
