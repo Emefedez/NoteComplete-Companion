@@ -38,7 +38,7 @@ jobs:
       - name: Install Kivy, KivyMD and a virtual display
         run: |
           sudo apt-get update
-          sudo apt-get install -y xvfb libgl1 libgles2 libegl1 libmtdev1
+          sudo apt-get install -y xvfb libgl1 libgles2 libegl1 libmtdev1 libcairo2-dev pkg-config
           python3 -m pip install "kivy==2.3.0" "kivymd==2.0.0"
       - name: Build every screen and run every button handler
         run: xvfb-run -a python3 tests/smoke_gui.py
@@ -76,9 +76,9 @@ jobs:
             ~/.buildozer
             .buildozer
             ~/.cache/pip
-          key: buildozer-ubuntu24-${{ hashFiles('buildozer.spec') }}
+          key: buildozer-ubuntu24-v2-${{ hashFiles('buildozer.spec') }}
           restore-keys: |
-            buildozer-ubuntu24-
+            buildozer-ubuntu24-v2-
 
       - name: Install Buildozer & Cython
         run: |

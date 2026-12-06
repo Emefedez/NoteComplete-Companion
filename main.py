@@ -33,6 +33,7 @@ try:
     from kivy.lang import Builder
     from kivy.metrics import dp
     from kivymd.app import MDApp
+    from kivymd.uix.boxlayout import MDBoxLayout
     from kivymd.uix.button import MDButton, MDButtonIcon, MDButtonText
     from kivymd.uix.card import MDCard
     from kivymd.uix.label import MDLabel
@@ -148,11 +149,20 @@ MDBoxLayout:
             name: "providers"
             MDScrollView:
                 MDBoxLayout:
-                    id: providers_box
                     orientation: "vertical"
                     padding: dp(14)
                     spacing: dp(10)
                     adaptive_height: True
+                    MDLabel:
+                        id: providers_status_lbl
+                        text: "Tap Play on any harness to auto-install and sign in."
+                        theme_text_color: "Secondary"
+                        adaptive_height: True
+                    MDBoxLayout:
+                        id: providers_box
+                        orientation: "vertical"
+                        spacing: dp(10)
+                        adaptive_height: True
 
         MDScreen:
             name: "history"
@@ -609,15 +619,36 @@ if HAS_KIVYMD:
             }
             pbox = self.root.ids.providers_box
             pbox.clear_widgets()
+            card_bg = (0.106, 0.118, 0.149, 1) if self.dark_mode else (1, 1, 1, 1)
             for p in self.runtime.providers():
+                pid = p["id"]
+                btn_label = "Launch / Login" if p["installed"] else "Install & Login"
+                card = MDBoxLayout(
+                    orientation="vertical",
+                    padding=dp(12),
+                    spacing=dp(6),
+                    radius=[dp(14)],
+                    md_bg_color=card_bg,
+                    adaptive_height=True,
+                )
                 item = MDListItem(
-                    MDListItemLeadingIcon(icon=provider_icons.get(p["id"], "robot-outline")),
+                    MDListItemLeadingIcon(icon=provider_icons.get(pid, "robot-outline")),
                     MDListItemHeadlineText(text=f"{p['name']} ({p['cli']})"),
                     MDListItemSupportingText(
                         text=f"Status: {'Installed' if p['installed'] else 'Not installed'} · {p.get('installCommand') or 'Built-in'}"
                     ),
                 )
-                pbox.add_widget(item)
+                actions = MDBoxLayout(spacing=dp(8), adaptive_height=True)
+                play_btn = MDButton(
+                    style="filled",
+                    on_release=lambda _btn, _pid=pid: self.launch_provider(_pid),
+                )
+                play_btn.add_widget(MDButtonIcon(icon="play"))
+                play_btn.add_widget(MDButtonText(text=btn_label))
+                actions.add_widget(play_btn)
+                card.add_widget(item)
+                card.add_widget(actions)
+                pbox.add_widget(card)
 
             # History
             hbox = self.root.ids.history_box
@@ -681,6 +712,45 @@ if HAS_KIVYMD:
             res = self.runtime.run_terminal(cmd)
             out = f"$ {cmd}\n{res['stdout']}{res['stderr']}\n"
             self.root.ids.term_output.text = (self.root.ids.term_output.text + out)[-12000:]
+
+        def launch_provider(self, provider_id: str) -> None:
+            provider = next((p for p in self.runtime.providers() if p["id"] == provider_id), None)
+            if not provider:
+                self.root.ids.providers_status_lbl.text = f"Unknown provider: {provider_id}"
+                return
+
+            steps: list[str] = []
+            if not provider["installed"] and provider.get("installCommand"):
+                steps.append(provider["installCommand"])
+            if provider.get("loginCommand"):
+                steps.append(provider["loginCommand"])
+            if not steps:
+                steps.append(f'{provider["cli"]} -c "echo {provider["name"]} ready: $(uname -srm)"')
+
+            cmd = " && ".join(steps)
+            name = provider["name"]
+            self.root.ids.providers_status_lbl.text = f"Running {name}: {cmd}"
+
+            def _worker() -> None:
+                try:
+                    res = self.runtime.run_terminal(cmd)
+                except Exception as exc:
+                    res = {"ok": False, "stdout": "", "stderr": str(exc), "exitCode": -1}
+                Clock.schedule_once(lambda _dt: self._apply_provider_result(name, cmd, res), 0)
+
+            threading.Thread(target=_worker, daemon=True).start()
+
+        def _apply_provider_result(self, name: str, cmd: str, res: dict[str, Any]) -> None:
+            out = f"$ {cmd}\n{res.get('stdout', '')}{res.get('stderr', '')}\n"
+            self.root.ids.term_output.text = (self.root.ids.term_output.text + out)[-12000:]
+            summary = (res.get("stdout") or res.get("stderr") or "Done.").strip().replace("\n", " ")[:180]
+            if res.get("ok"):
+                self.root.ids.providers_status_lbl.text = f"{name}: {summary}"
+            else:
+                self.root.ids.providers_status_lbl.text = (
+                    f"{name} exited ({res.get('exitCode')}): {summary}"
+                )
+            self.refresh_all()
 
         def run_bootstrap(self) -> None:
             script = Path(__file__).resolve().parent / "linux-bootstrap" / "setup-linux-env.sh"

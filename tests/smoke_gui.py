@@ -40,6 +40,8 @@ def run_steps(_dt):
         app.root.ids.term_input.text = "echo smoke"
         app.exec_terminal()
         assert "smoke" in app.root.ids.term_output.text
+        app.launch_provider("shell")
+        assert "Linux Shell" in app.root.ids.providers_status_lbl.text
         app.save_settings()
         app.refresh_all()
         print("SMOKE OK")
