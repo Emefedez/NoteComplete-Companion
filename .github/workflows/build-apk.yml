@@ -69,6 +69,12 @@ jobs:
             zlib1g-dev libncurses-dev cmake libffi-dev libssl-dev \
             zip unzip git patch ccache lld
 
+      - name: Cache persistent Android debug keystore (enables in-place APK updates)
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: companion-debug-keystore-v1
+
       - name: Cache Buildozer & pip
         uses: actions/cache@v4
         with:
@@ -76,8 +82,9 @@ jobs:
             ~/.buildozer
             .buildozer
             ~/.cache/pip
-          key: buildozer-ubuntu24-v2-${{ hashFiles('buildozer.spec') }}
+          key: buildozer-ubuntu24-v3-${{ hashFiles('buildozer.spec') }}
           restore-keys: |
+            buildozer-ubuntu24-v3-
             buildozer-ubuntu24-v2-
 
       - name: Install Buildozer & Cython
@@ -98,6 +105,20 @@ jobs:
       - name: Build Android APK
         run: |
           yes | buildozer -v android debug
+
+      - name: Verify KivyMD 2.0 & materialyoucolor 3.1.0 are bundled inside APK
+        run: |
+          APK_FILE=$(ls -1 bin/*.apk | head -n 1)
+          python3 - "$APK_FILE" <<'PY'
+          import gzip, io, sys, tarfile, zipfile
+          with zipfile.ZipFile(sys.argv[1]) as zf:
+              bundle = zf.read("lib/arm64-v8a/libpybundle.so")
+          with tarfile.open(fileobj=io.BytesIO(gzip.decompress(bundle))) as tf:
+              names = tf.getnames()
+          for needle in ("kivymd/app", "materialyoucolor/dynamiccolor/color_spec", "materialshapes", "asyncgui", "asynckivy"):
+              assert any(needle in n for n in names), f"Missing {needle} in APK libpybundle.so!"
+          print("APK bundle verification OK:", len(names), "entries")
+          PY
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
