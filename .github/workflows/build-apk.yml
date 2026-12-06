@@ -75,15 +75,17 @@ jobs:
           path: ~/.android/debug.keystore
           key: companion-debug-keystore-v1
 
-      - name: Cache Buildozer & pip
+      - name: Cache Buildozer, Gradle & pip
         uses: actions/cache@v4
         with:
           path: |
             ~/.buildozer
             .buildozer
+            ~/.gradle/caches
             ~/.cache/pip
-          key: buildozer-ubuntu24-v3-${{ hashFiles('buildozer.spec') }}
+          key: buildozer-ubuntu24-v4-${{ hashFiles('buildozer.spec') }}
           restore-keys: |
+            buildozer-ubuntu24-v4-
             buildozer-ubuntu24-v3-
             buildozer-ubuntu24-v2-
 
@@ -101,6 +103,17 @@ jobs:
           p.write_text(src.replace(old, new, 1))
           print("Patched buildozer prerelease build-tools filter successfully")
           PY
+
+      - name: Ensure materialyoucolor 3.1.0 is freshly built (not stale 3.0.4)
+        run: |
+          rm -rf .buildozer/android/platform/build-arm64-v8a/build/other_builds/materialyoucolor* \
+                 .buildozer/android/platform/build-arm64-v8a/packages/materialyoucolor* \
+                 .buildozer/android/platform/build-arm64-v8a/build/python-installs \
+                 .buildozer/android/platform/build-arm64-v8a/dists
+          RECIPE=".buildozer/android/platform/python-for-android/pythonforandroid/recipes/materialyoucolor/__init__.py"
+          if [ -f "$RECIPE" ]; then
+            sed -i 's/version = "3.0.4"/version = "3.1.0"/' "$RECIPE"
+          fi
 
       - name: Build Android APK
         run: |
