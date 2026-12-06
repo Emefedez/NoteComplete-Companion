@@ -109,6 +109,7 @@ jobs:
           rm -rf .buildozer/android/platform/build-arm64-v8a/build/other_builds/materialyoucolor* \
                  .buildozer/android/platform/build-arm64-v8a/packages/materialyoucolor* \
                  .buildozer/android/platform/build-arm64-v8a/build/python-installs \
+                 .buildozer/android/platform/build-arm64-v8a/build/venv \
                  .buildozer/android/platform/build-arm64-v8a/dists
           RECIPE=".buildozer/android/platform/python-for-android/pythonforandroid/recipes/materialyoucolor/__init__.py"
           if [ -f "$RECIPE" ]; then
@@ -118,24 +119,25 @@ jobs:
       - name: Patch p4a AndroidManifest template for Android 14+ foregroundServiceType
         run: |
           python3 - <<'PY'
-          import pathlib
+          import pathlib, re
 
           base = pathlib.Path(".buildozer/android/platform/python-for-android")
           if not base.exists():
               print("python-for-android not yet unpacked; skipping pre-build manifest patch")
           else:
               patched = 0
+              pat = re.compile(r'<service\b(?=[^>]*Service\{\{)')
               for tmpl in base.rglob("AndroidManifest.tmpl.xml"):
                   src = tmpl.read_text(encoding="utf-8")
-                  needle = '<service android:name=".Service{{ name }}"'
-                  if needle in src and 'foregroundServiceType' not in src:
-                      updated = src.replace(
-                          needle,
-                          '<service android:name=".Service{{ name }}" android:foregroundServiceType="dataSync"',
+                  if "Service{{" in src and "foregroundServiceType" not in src:
+                      updated, count = pat.subn(
+                          '<service android:foregroundServiceType="dataSync"',
+                          src,
                       )
-                      tmpl.write_text(updated, encoding="utf-8")
-                      print(f"Patched {tmpl}")
-                      patched += 1
+                      if count:
+                          tmpl.write_text(updated, encoding="utf-8")
+                          print(f"Patched {tmpl} ({count} service tag(s))")
+                          patched += 1
               print(f"Manifest template patch complete ({patched} file(s) updated)")
           PY
 
