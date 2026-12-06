@@ -4,8 +4,6 @@ Keeps the Companion HTTP/Agent/Euro-Office/Code/R bridge running on :41239
 even when the KivyMD control panel GUI is minimized or closed.
 """
 
-from __future__ import annotations
-
 import os
 import sys
 from pathlib import Path
