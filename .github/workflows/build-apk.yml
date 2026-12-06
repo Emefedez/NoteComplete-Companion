@@ -73,12 +73,11 @@ jobs:
           import pathlib, buildozer.targets.android as m
           p = pathlib.Path(m.__file__)
           src = p.read_text()
-          # Filter out prerelease/rc build-tools (e.g. 38.0.0-rc1 -> 38.0.0rc1) that break sdkmanager
-          old = "v_build_tools = [parse(x.split(';')[1]) for x in packages if x.startswith('build-tools;')]"
-          new = "v_build_tools = [v for v in (parse(x.split(';')[1]) for x in packages if x.startswith('build-tools;')) if not v.is_prerelease]"
-          if old in src:
-              p.write_text(src.replace(old, new, 1))
-              print("Patched buildozer prerelease build-tools filter")
+          old = "latest_v_build_tools = sorted(available_v_build_tools)[-1]"
+          new = "latest_v_build_tools = sorted([v for v in available_v_build_tools if not v.is_prerelease])[-1]"
+          assert old in src, "Expected build-tools selector not found in buildozer/targets/android.py"
+          p.write_text(src.replace(old, new, 1))
+          print("Patched buildozer prerelease build-tools filter successfully")
           PY
 
       - name: Build Android APK
