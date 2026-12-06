@@ -30,6 +30,7 @@ from version import APP_NAME, APP_VERSION, DEFAULT_BIND, DEFAULT_PORT, GITHUB_RE
 
 KIVYMD_ERROR = ""
 try:
+    from kivy.base import ExceptionHandler, ExceptionManager
     from kivy.clock import Clock
     from kivy.lang import Builder
     from kivy.metrics import dp
@@ -602,6 +603,29 @@ def _run_fallback(error_text: str) -> None:
 
 if HAS_KIVYMD:
 
+    class _UiExceptionHandler(ExceptionHandler):
+        """Never let an uncaught Python error in Kivy's event loop (touch, ripple, clock, layout) kill the app."""
+
+        last_error = ""
+        on_error = None
+
+        def handle_exception(self, inst):
+            text = "".join(traceback.format_exception(type(inst), inst, inst.__traceback__))
+            _UiExceptionHandler.last_error = text
+            _write_error_log("kivy-loop", text)
+            cb = _UiExceptionHandler.on_error
+            if cb is not None:
+                try:
+                    Clock.schedule_once(lambda _dt: cb(text), 0)
+                except Exception:
+                    pass
+            return ExceptionManager.PASS
+
+    ExceptionManager.add_handler(_UiExceptionHandler())
+
+
+if HAS_KIVYMD:
+
     class NoteCompleteCompanionApp(MDApp):
         app_version = APP_VERSION
         dark_mode = True
@@ -629,15 +653,23 @@ if HAS_KIVYMD:
                 self._refresh_ev = None
 
         def _start_service_safe(self) -> None:
+            # In-process daemon thread: instant, no JNI / foreground-service calls (crash-free on Android 14-17).
             if self._service_running():
                 return
-            if not _start_android_service():
-                try:
-                    self.server.start(blocking=False)
-                except OSError:
-                    pass
+            try:
+                self.server.start(blocking=False)
+            except OSError:
+                pass
+
+        def _show_error(self, text: str) -> None:
+            try:
+                last = text.strip().splitlines()[-1] if text.strip() else "error"
+                self.root.ids.dash_status.text = f"Recovered from an error (logged): {last[:160]}"
+            except Exception:
+                pass
 
         def on_start(self) -> None:
+            _UiExceptionHandler.on_error = self._show_error
             if self.runtime.auto_start:
                 self._start_service_safe()
             self.refresh_all()
@@ -663,21 +695,51 @@ if HAS_KIVYMD:
                 if self.server.running:
                     self.server.stop()
                 _stop_localhost_service(self.runtime.port)
-                _stop_android_service()
             else:
                 self._start_service_safe()
             Clock.schedule_once(lambda _dt: self.refresh_all(), 0.8)
 
-        @_guarded
-        def refresh_all(self) -> None:
+        def refresh_all(self, sync: bool = False) -> None:
+            """Collect state off the UI thread (subprocess / socket probes), then paint on the UI thread."""
             if not getattr(self, "root", None):
                 return
-            env = self.runtime.environment()
-            sessions = self.runtime.list_sessions()
-            devices = self.runtime.list_devices()
+            if sync:
+                self._apply_refresh(self._collect_state())
+                return
+            if getattr(self, "_refreshing", False):
+                return
+            self._refreshing = True
+
+            def _work() -> None:
+                try:
+                    data = self._collect_state()
+                except Exception:
+                    _write_error_log("refresh-collect", traceback.format_exc())
+                    data = None
+                Clock.schedule_once(lambda _dt: self._finish_refresh(data), 0)
+
+            threading.Thread(target=_work, daemon=True).start()
+
+        def _collect_state(self) -> dict[str, Any]:
+            return {
+                "env": self.runtime.environment(),
+                "sessions": self.runtime.list_sessions(),
+                "devices": self.runtime.list_devices(),
+                "running": self._service_running(),
+            }
+
+        def _finish_refresh(self, data: dict[str, Any] | None) -> None:
+            self._refreshing = False
+            if data is not None:
+                self._apply_refresh(data)
+
+        @_guarded
+        def _apply_refresh(self, data: dict[str, Any]) -> None:
+            if not getattr(self, "root", None):
+                return
+            env, sessions, devices, running = data["env"], data["sessions"], data["devices"], data["running"]
             running_sessions = sum(1 for s in sessions if s.get("status") == "running")
 
-            running = self._service_running()
             status_txt = "Running" if running else "Stopped"
             self.root.ids.dash_status.text = (
                 f"Status: {status_txt} · Port {self.runtime.port}\n"

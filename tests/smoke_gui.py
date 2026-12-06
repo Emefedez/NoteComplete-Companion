@@ -87,7 +87,7 @@ def run_phase1(_dt):
         app.launch_provider("shell")
         assert "Linux Shell" in app.root.ids.providers_status_lbl.text
         app.save_settings()
-        app.refresh_all()
+        app.refresh_all(sync=True)
         Clock.schedule_once(run_phase2, 1.0)
     except Exception:
         traceback.print_exc()
