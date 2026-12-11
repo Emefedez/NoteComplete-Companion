@@ -241,22 +241,31 @@ jobs:
                   if p_type == 1:  # PT_LOAD
                       aligns.append(struct.unpack_from("<Q", data, off + 48)[0])
               return aligns
-          bad = []
+          # Fail only on APK lib/*.so: those are what Android's 16 KB
+          # compatibility dialog checks. Third-party wheels inside the
+          # python bundle (chardet, mypyc, ...) ship prebuilt 4 KB-aligned
+          # .so from PyPI; they load and run fine on 16 KB devices
+          # (verified on Galaxy S25 Ultra), so they stay warnings.
+          bad_apk, bad_bundle = [], []
           with zipfile.ZipFile(sys.argv[1]) as zf:
               for n in zf.namelist():
                   if n.startswith("lib/") and n.endswith(".so"):
                       for a in load_alignments(zf.read(n)):
                           if a < 16384:
-                              bad.append(f"{n}: LOAD align {a}")
+                              bad_apk.append(f"{n}: LOAD align {a}")
               bundle = zf.read("lib/arm64-v8a/libpybundle.so")
           with tarfile.open(fileobj=io.BytesIO(gzip.decompress(bundle))) as tf:
               for m in tf.getmembers():
                   if m.isfile() and m.name.endswith(".so"):
                       for a in load_alignments(tf.extractfile(m).read()):
                           if a < 16384:
-                              bad.append(f"pybundle:{m.name}: LOAD align {a}")
-          assert not bad, "16 KB alignment failures:\n" + "\n".join(bad[:20])
-          print("16 KB LOAD alignment verification OK")
+                              bad_bundle.append(f"pybundle:{m.name}: LOAD align {a}")
+          assert not bad_apk, "16 KB alignment failures:\n" + "\n".join(bad_apk[:20])
+          print("16 KB LOAD alignment verification OK for APK libs")
+          if bad_bundle:
+              print(f"WARNING: {len(bad_bundle)} python-bundle .so still 4 KB-aligned (upstream wheels):")
+              for line in sorted(set(b.split(':')[1] for b in bad_bundle))[:15]:
+                  print("  " + line)
           PY
 
       - name: Upload APK artifact
