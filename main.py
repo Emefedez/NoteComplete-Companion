@@ -31,6 +31,13 @@ from version import APP_NAME, APP_VERSION, DEFAULT_BIND, DEFAULT_PORT, GITHUB_RE
 
 KIVYMD_ERROR = ""
 try:
+    # Adreno (Galaxy S25) segfaults in glDrawElements when Kivy draws a
+    # multisampled FBO (KivyMD card/button shadows) after a touch. Captured
+    # on-device in logcat: SIGSEGV in libGLESv2_adreno via kivy fbo/vbo.
+    # Disabling multisampling before the Window is created avoids it.
+    from kivy.config import Config
+
+    Config.set("graphics", "multisamples", "0")
     from kivy.base import ExceptionHandler, ExceptionManager
     from kivy.clock import Clock
     from kivy.lang import Builder
