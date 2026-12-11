@@ -7,7 +7,7 @@ source.dir = .
 source.include_exts = py,png,jpg,kv,atlas,sh,svg,json
 source.exclude_dirs = tests,bin,.git,.github,.buildozer,docs
 
-version = 0.1.7
+version = 0.1.8
 
 requirements = python3==3.11.5,hostpython3==3.11.5,kivy==2.3.0,kivymd==2.0.0,materialyoucolor==3.1.0,materialshapes,asyncgui,asynckivy,pillow,pygments,pyjnius,requests,urllib3,certifi
 

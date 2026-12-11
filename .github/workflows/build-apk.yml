@@ -83,7 +83,7 @@ jobs:
             .buildozer
             ~/.gradle/caches
             ~/.cache/pip
-          key: buildozer-ubuntu24-v4-${{ hashFiles('buildozer.spec') }}
+          key: buildozer-ubuntu24-v5-${{ hashFiles('buildozer.spec', '.github/workflows/build-apk.yml') }}
           restore-keys: |
             buildozer-ubuntu24-v4-
             buildozer-ubuntu24-v3-
@@ -176,6 +176,13 @@ jobs:
               else:
                   print("archs.py already carries the 16 KB LDFLAGS patch")
           PY
+          # A restored buildozer cache holds already-linked 4 KB recipes;
+          # p4a will not relink them just because LDFLAGS changed. Purge the
+          # recipe build outputs so every .so is relinked with the flags above.
+          rm -rf .buildozer/android/platform/build-arm64-v8a/build \
+                 .buildozer/android/platform/build-arm64-v8a/dists \
+                 .buildozer/android/platform/build-arm64-v8a/packages
+          echo "Purged cached recipe builds for 16 KB relink"
 
       - name: Build Android APK
         run: |

@@ -1,7 +1,7 @@
 """Version and release metadata for NoteComplete Companion."""
 
 APP_NAME = "NoteComplete Companion"
-APP_VERSION = "0.1.7"
+APP_VERSION = "0.1.8"
 GITHUB_REPO = "Emefedez/NoteComplete-Companion"
 DEFAULT_PORT = 41239
 DEFAULT_BIND = "0.0.0.0"
