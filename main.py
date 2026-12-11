@@ -18,6 +18,7 @@ import json
 import os
 import sys
 import threading
+import time
 import traceback
 import urllib.request
 import webbrowser
@@ -638,6 +639,7 @@ if HAS_KIVYMD:
             self.dark_mode = bool(self.runtime.dark_mode)
             self._latest_download_url = f"https://github.com/{GITHUB_REPO}/releases/latest"
             self._refresh_ev = None
+            self._last_error = ""
 
         def build(self):
             self.theme_cls.primary_palette = "Blue"
@@ -653,18 +655,30 @@ if HAS_KIVYMD:
                 self._refresh_ev = None
 
         def _start_service_safe(self) -> None:
-            # In-process daemon thread: instant, no JNI / foreground-service calls (crash-free on Android 14-17).
+            # Prefer the sticky Foreground Service (separate process, survives the GUI
+            # closing and Samsung/One UI background killing); fall back to the
+            # in-process thread when the FGS is unavailable or never binds.
             if self._service_running():
                 return
-            try:
-                self.server.start(blocking=False)
-            except OSError:
-                pass
+
+            def _work() -> None:
+                if _start_android_service():
+                    for _ in range(16):
+                        if _port_open(self.runtime.port, timeout=0.2):
+                            return
+                        time.sleep(0.25)
+                try:
+                    self.server.start(blocking=False)
+                except OSError:
+                    pass
+
+            threading.Thread(target=_work, daemon=True).start()
 
         def _show_error(self, text: str) -> None:
             try:
                 last = text.strip().splitlines()[-1] if text.strip() else "error"
-                self.root.ids.dash_status.text = f"Recovered from an error (logged): {last[:160]}"
+                self._last_error = last[:160]
+                self.root.ids.dash_status.text = f"Recovered from an error (logged): {self._last_error}"
             except Exception:
                 pass
 
@@ -694,6 +708,7 @@ if HAS_KIVYMD:
             if self._service_running():
                 if self.server.running:
                     self.server.stop()
+                _stop_android_service()
                 _stop_localhost_service(self.runtime.port)
             else:
                 self._start_service_safe()
@@ -745,6 +760,8 @@ if HAS_KIVYMD:
                 f"Status: {status_txt} · Port {self.runtime.port}\n"
                 f"Active sessions: {running_sessions} · Paired devices: {len(devices)}"
             )
+            if getattr(self, "_last_error", ""):
+                self.root.ids.dash_status.text += f"\nRecovered error (logged): {self._last_error}"
             self.root.ids.dash_toggle_txt.text = "Stop Service" if running else "Start Service"
             self.root.ids.dash_toggle_ico.icon = "stop-circle-outline" if running else "play-circle-outline"
             self.root.ids.dash_autoplay_txt.text = f"Autoplay: {'ON' if self.runtime.auto_start else 'OFF'}"
