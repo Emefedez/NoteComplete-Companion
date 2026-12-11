@@ -169,9 +169,22 @@ jobs:
               new = ("common_ldflags = ['-L{ctx_libs_dir}', "
                      "'-Wl,-z,max-page-size=16384', "
                      "'-Wl,-z,common-page-size=16384']")
+              # NDK r28 clang errors on Kivy's incompatible function-pointer
+              # assignments; downgrade those to warnings so recipes link.
+              if "-Wno-error=incompatible-function-pointer-types" not in src:
+                  cflag_old = "    common_cflags = [\n        '-target {target}',\n        '-fomit-frame-pointer'\n    ]"
+                  cflag_new = ("    common_cflags = [\n        '-target {target}',\n"
+                               "        '-fomit-frame-pointer',\n"
+                               "        '-Wno-error=incompatible-function-pointer-types',\n"
+                               "        '-Wno-error=int-conversion',\n"
+                               "        '-Wno-error=implicit-function-declaration',\n"
+                               "        '-Wno-error=implicit-int'\n    ]")
+                  assert cflag_old in src, "common_cflags anchor not found in archs.py"
+                  src = src.replace(cflag_old, cflag_new, 1)
+                  print("Patched archs.py common_cflags for NDK28 clang strictness")
               if "max-page-size=16384" not in src:
                   assert old in src, "common_ldflags anchor not found in archs.py"
-                  archs.write_text(src.replace(old, new, 1), encoding="utf-8")
+                  archs.write_text(src, encoding="utf-8")
                   print("Patched archs.py common_ldflags for 16 KB alignment")
               else:
                   print("archs.py already carries the 16 KB LDFLAGS patch")
