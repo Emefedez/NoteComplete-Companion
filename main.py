@@ -31,13 +31,6 @@ from version import APP_NAME, APP_VERSION, DEFAULT_BIND, DEFAULT_PORT, GITHUB_RE
 
 KIVYMD_ERROR = ""
 try:
-    # Adreno (Galaxy S25) segfaults in glDrawElements when Kivy draws a
-    # multisampled FBO (KivyMD card/button shadows) after a touch. Captured
-    # on-device in logcat: SIGSEGV in libGLESv2_adreno via kivy fbo/vbo.
-    # Disabling multisampling before the Window is created avoids it.
-    from kivy.config import Config
-
-    Config.set("graphics", "multisamples", "0")
     from kivy.base import ExceptionHandler, ExceptionManager
     from kivy.clock import Clock
     from kivy.lang import Builder
@@ -537,6 +530,24 @@ def _write_crash_log(text: str) -> str:
         return ""
 
 
+
+def _disable_ripples(widget: Any) -> None:
+    """Turn off KivyMD ripple on a widget subtree.
+
+    RippleBehavior renders its effect through an FBO; on Galaxy S25 the
+    Adreno driver segfaults in glDrawElements drawing that FBO on every
+    touch-down (logcat: SIGSEGV libGLESv2_adreno <- kivy vbo/fbo). No
+    ripple, no FBO draw, no crash -- buttons still show pressed state
+    via their own background."""
+    for prop in ("circular_ripple_behavior", "rectangular_ripple_behavior", "m3_ripple_behavior"):
+        if hasattr(widget, prop):
+            try:
+                setattr(widget, prop, False)
+            except Exception:
+                pass
+    for child in getattr(widget, "children", []) or []:
+        _disable_ripples(child)
+
 def _write_error_log(action: str, tb_text: str) -> None:
     try:
         path = default_home() / "companion-error.log"
@@ -651,7 +662,9 @@ if HAS_KIVYMD:
         def build(self):
             self.theme_cls.primary_palette = "Blue"
             self.theme_cls.theme_style = "Dark" if self.dark_mode else "Light"
-            return Builder.load_string(KV)
+            root = Builder.load_string(KV)
+            _disable_ripples(root)
+            return root
 
         def _cancel_refresh(self) -> None:
             if self._refresh_ev is not None:
@@ -820,6 +833,7 @@ if HAS_KIVYMD:
                     style="filled",
                     on_release=lambda _btn, _pid=pid: self.launch_provider(_pid),
                 )
+                _disable_ripples(play_btn)
                 play_btn.add_widget(MDButtonIcon(icon="play"))
                 play_btn.add_widget(MDButtonText(text=btn_label))
                 actions.add_widget(play_btn)
