@@ -153,6 +153,30 @@ jobs:
               print(f"Manifest template patch complete ({patched} file(s) updated)")
           PY
 
+
+      - name: Patch p4a arch LDFLAGS for 16 KB page alignment
+        run: |
+          python3 - <<'PY'
+          import pathlib
+
+          base = pathlib.Path(".buildozer/android/platform/python-for-android")
+          archs = base / "pythonforandroid/archs.py"
+          if not archs.exists():
+              print("python-for-android not yet unpacked; skipping 16 KB LDFLAGS patch")
+          else:
+              src = archs.read_text(encoding="utf-8")
+              old = "common_ldflags = ['-L{ctx_libs_dir}']"
+              new = ("common_ldflags = ['-L{ctx_libs_dir}', "
+                     "'-Wl,-z,max-page-size=16384', "
+                     "'-Wl,-z,common-page-size=16384']")
+              if "max-page-size=16384" not in src:
+                  assert old in src, "common_ldflags anchor not found in archs.py"
+                  archs.write_text(src.replace(old, new, 1), encoding="utf-8")
+                  print("Patched archs.py common_ldflags for 16 KB alignment")
+              else:
+                  print("archs.py already carries the 16 KB LDFLAGS patch")
+          PY
+
       - name: Build Android APK
         run: |
           yes | buildozer -v android debug
@@ -177,6 +201,42 @@ jobs:
           )
           assert has_fg_type, "Missing foregroundServiceType/dataSync in APK AndroidManifest.xml!"
           print("APK bundle & manifest verification OK:", len(names), "entries")
+
+          # 16 KB page-size compliance: every ELF LOAD segment in every
+          # shipped .so (APK libs + libs inside the python bundle) must be
+          # aligned to at least 16 KB. One 16 KB-aligned build runs on both
+          # 4 KB and 16 KB devices; a 4 KB build triggers the One UI
+          # "LOAD segment is not aligned" dialog on 16 KB phones (S25 Ultra).
+          import struct
+          def load_alignments(data):
+              if data[:4] != b"\x7fELF" or data[4] != 2:
+                  return []  # not ELF64 (e.g. libpybundle.so is a tar.gz blob)
+              e_phoff = struct.unpack_from("<Q", data, 32)[0]
+              e_phentsize = struct.unpack_from("<H", data, 54)[0]
+              e_phnum = struct.unpack_from("<H", data, 56)[0]
+              aligns = []
+              for i in range(e_phnum):
+                  off = e_phoff + i * e_phentsize
+                  p_type = struct.unpack_from("<I", data, off)[0]
+                  if p_type == 1:  # PT_LOAD
+                      aligns.append(struct.unpack_from("<Q", data, off + 48)[0])
+              return aligns
+          bad = []
+          with zipfile.ZipFile(sys.argv[1]) as zf:
+              for n in zf.namelist():
+                  if n.startswith("lib/") and n.endswith(".so"):
+                      for a in load_alignments(zf.read(n)):
+                          if a < 16384:
+                              bad.append(f"{n}: LOAD align {a}")
+              bundle = zf.read("lib/arm64-v8a/libpybundle.so")
+          with tarfile.open(fileobj=io.BytesIO(gzip.decompress(bundle))) as tf:
+              for m in tf.getmembers():
+                  if m.isfile() and m.name.endswith(".so"):
+                      for a in load_alignments(tf.extractfile(m).read()):
+                          if a < 16384:
+                              bad.append(f"pybundle:{m.name}: LOAD align {a}")
+          assert not bad, "16 KB alignment failures:\n" + "\n".join(bad[:20])
+          print("16 KB LOAD alignment verification OK")
           PY
 
       - name: Upload APK artifact
