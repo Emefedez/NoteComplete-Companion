@@ -85,6 +85,7 @@ jobs:
             ~/.cache/pip
           key: buildozer-ubuntu24-v5-${{ hashFiles('buildozer.spec', '.github/workflows/build-apk.yml') }}
           restore-keys: |
+            buildozer-ubuntu24-v5-
             buildozer-ubuntu24-v4-
             buildozer-ubuntu24-v3-
             buildozer-ubuntu24-v2-
@@ -185,9 +186,24 @@ jobs:
           # p4a will not relink them just because LDFLAGS changed. Purge the
           # recipe build outputs so every .so is relinked with the flags above.
           rm -rf .buildozer/android/platform/build-arm64-v8a/build \
-                 .buildozer/android/platform/build-arm64-v8a/dists \
-                 .buildozer/android/platform/build-arm64-v8a/packages
+                 .buildozer/android/platform/build-arm64-v8a/dists
           echo "Purged cached recipe builds for 16 KB relink"
+
+      - name: Verify FreeType source or fetch the GNU mirror
+        run: |
+          dir=.buildozer/android/platform/build-arm64-v8a/packages/freetype
+          mkdir -p "$dir"
+          cd "$dir"
+          file=freetype-2.14.1.tar.gz
+          # GNU mirrors can recompress the same source tarball.
+          verify() {
+            gzip -dc "$file" | sha256sum | grep -q '^00229e2abf31ad975af1f50576010a1d592957d8b7ce44ce4ea937176b7dcd9f '
+          }
+          if ! test -s "$file" || ! verify; then
+            curl -fsSL --retry 4 "https://download-mirror.savannah.gnu.org/releases/freetype/$file" -o "$file"
+            verify
+          fi
+          touch ".mark-$file"
 
       - name: Build Android APK
         run: |
