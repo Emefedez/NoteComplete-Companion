@@ -432,6 +432,7 @@ if HAS_KIVY:
             super().__init__(**kwargs)
             self.title = f"{APP_NAME} v{APP_VERSION}"
             self.runtime = CompanionRuntime(bind=DEFAULT_BIND, port=DEFAULT_PORT)
+            self._providers = []
             self.server = CompanionServer(self.runtime)
             self.dark_mode = bool(self.runtime.dark_mode)
             self._latest_download_url = f"https://github.com/{GITHUB_REPO}/releases/latest"
@@ -755,7 +756,7 @@ if HAS_KIVY:
                             Clock.schedule_once(lambda dt: self.termux(None))
                     threading.Thread(target=login, daemon=True).start()
                 return
-            provider = next((p for p in self._providers if p["id"] == provider_id), None)
+            provider = next((p for p in (self._providers or self.runtime.providers()) if p["id"] == provider_id), None)
             if not provider:
                 self.root.ids.providers_status_lbl.text = f"Unknown provider: {provider_id}"
                 return

@@ -84,6 +84,8 @@ def run_phase1(_dt):
         app.toggle_autoboot()
         app.root.ids.term_input.text = "echo smoke"
         app.exec_terminal()
+        # Exercise a click before the first background provider scan completes.
+        app._providers = []
         app.launch_provider("shell")
         assert "Linux Shell" in app.root.ids.providers_status_lbl.text
         app.save_settings()

@@ -153,6 +153,10 @@ def local_key(directory):
     return key
 
 
+def control_token(directory):
+    return hmac.digest(local_key(directory), b"companion-control", "sha256").hex()
+
+
 def attach(runtime):
     """Route both on-device controls and paired requests to the same workspace."""
     key = local_key(runtime.data_dir)
@@ -193,7 +197,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-
-
-def control_token(directory):
-    return hmac.digest(local_key(directory), b"companion-control", "sha256").hex()

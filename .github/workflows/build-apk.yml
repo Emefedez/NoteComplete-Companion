@@ -44,7 +44,7 @@ jobs:
         run: xvfb-run -a python3 tests/smoke_gui.py
 
   build-apk:
-    needs: test
+    needs: [test, gui-smoke]
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout repository
