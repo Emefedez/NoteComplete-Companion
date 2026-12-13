@@ -1,4 +1,4 @@
-"""Headless smoke test of the KivyMD control panel (needs kivy + kivymd; run manually or in CI).
+"""Headless smoke test of the Kivy control panel (needs kivy; run manually or in CI).
 
     SDL_VIDEODRIVER=offscreen python tests/smoke_gui.py
 Exits 0 and prints SMOKE OK when every screen builds and every button handler runs.
@@ -16,8 +16,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import main  # noqa: E402
 
-if not main.HAS_KIVYMD:
-    print("KivyMD import failed:\n" + main.KIVYMD_ERROR)
+if not main.HAS_KIVY:
+    print("Kivy import failed:\n" + main.KIVY_ERROR)
     sys.exit(2)
 
 from kivy.clock import Clock  # noqa: E402

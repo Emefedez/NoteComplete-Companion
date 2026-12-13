@@ -55,11 +55,19 @@ def default_home() -> Path:
 
 PROVIDERS: list[dict[str, Any]] = [
     {
+        "id": "antigravity",
+        "name": "Google Antigravity",
+        "cli": "agy",
+        "installCommand": "Google Antigravity CLI for Linux",
+        "loginCommand": "agy login --no-browser",
+        "capabilities": {"terminal": True, "sessions": True, "streaming": True, "files": True},
+    },
+    {
         "id": "claude",
         "name": "Claude Code",
         "cli": "claude",
         "installCommand": "npm install -g @anthropic-ai/claude-code",
-        "loginCommand": "claude login",
+        "loginCommand": "claude auth login",
         "capabilities": {"terminal": True, "sessions": True, "streaming": True, "files": True},
     },
     {
@@ -67,7 +75,7 @@ PROVIDERS: list[dict[str, Any]] = [
         "name": "Codex CLI",
         "cli": "codex",
         "installCommand": "npm install -g @openai/codex",
-        "loginCommand": "codex login",
+        "loginCommand": "codex login --device-auth",
         "capabilities": {"terminal": True, "sessions": True, "streaming": True, "files": True},
     },
     {
@@ -137,7 +145,21 @@ def _detect_lan_ips() -> list[str]:
     return ips
 
 
+_versions = {}
+
+
 def _tool_version(binary: str, flag: str = "--version") -> str:
+    key = binary, flag
+    cached = _versions.get(key)
+    if cached and time.monotonic() - cached[0] < 120:
+        return cached[1]
+    result = _probe_version(binary, flag)
+    if result:
+        _versions[key] = time.monotonic(), result
+    return result
+
+
+def _probe_version(binary, flag):
     path = shutil.which(binary)
     if not path:
         return ""
@@ -287,13 +309,30 @@ class CompanionRuntime:
         self._pairing: dict[str, dict[str, Any]] = {}
         self._devices: dict[str, dict[str, Any]] = {}
         self._state_file = self.data_dir / "state.json"
+        self._prefs_file = self.data_dir / "preferences.json"
         self._load_state()
+        self.android = "ANDROID_ARGUMENT" in os.environ
+        if self.android:
+            from backend.linux import attach, control_token
+            self.require_auth = True
+            self.control = "Bearer " + control_token(self.data_dir)
+            attach(self)
+
+    def _read_state(self):
+        data = json.loads(self._state_file.read_text()) if self._state_file.exists() else {}
+        if self._prefs_file.exists():
+            data.update(json.loads(self._prefs_file.read_text()))
+        return data
+
+    def save_preferences(self):
+        prefs = {name: getattr(self, name) for name in ("auto_start", "auto_boot", "dark_mode", "euro_office_url")}
+        tmp = self._prefs_file.with_suffix(".tmp")
+        tmp.write_text(json.dumps(prefs))
+        tmp.replace(self._prefs_file)
 
     def _load_state(self) -> None:
-        if not self._state_file.exists():
-            return
         try:
-            data = json.loads(self._state_file.read_text(encoding="utf-8"))
+            data = self._read_state()
             self._devices = data.get("devices") or {}
             saved_sessions = data.get("sessions") or {}
             for sid, sess in saved_sessions.items():
@@ -367,7 +406,8 @@ class CompanionRuntime:
 
     def list_devices(self) -> list[dict[str, Any]]:
         with self._lock:
-            return [self._public_device(d) for d in self._devices.values()]
+            devices = self._read_state().get("devices", {}) if self.android else self._devices
+            return [self._public_device(d) for d in devices.values()]
 
     def revoke_device(self, device_id: str) -> bool:
         with self._lock:
@@ -504,7 +544,7 @@ class CompanionRuntime:
                 argv = [cli, "-p", prompt]
             elif provider == "codex":
                 argv = [cli, "exec", prompt]
-            elif provider == "gemini":
+            elif provider in ("gemini", "antigravity"):
                 argv = [cli, "-p", prompt]
             else:
                 argv = [cli, prompt] if prompt else [cli]
@@ -543,6 +583,7 @@ class CompanionRuntime:
                     chunks.append(redact_secrets(line))
                     with self._lock:
                         session["output"] = "".join(chunks)[-64000:]
+                proc.stdout.close()
                 rc = proc.wait()
                 with self._lock:
                     self._procs.pop(sid, None)
@@ -830,7 +871,9 @@ def make_handler(runtime: CompanionRuntime, on_stop: Callable[[], None] | None =
             return json.loads(raw.decode("utf-8") or "{}")
 
         def _check_auth(self, path: str) -> bool:
-            if path in ("/health", "/pair", "/bluetooth/descriptor"):
+            if runtime.android and self.client_address[0] == "127.0.0.1" and self.headers.get("Authorization") == runtime.control:
+                return True
+            if path in ("/health", "/pair") or (path == "/bluetooth/descriptor" and not runtime.android):
                 return True
             if runtime.is_authorized(self.headers.get("Authorization", ""), self.client_address[0]):
                 return True
@@ -895,6 +938,9 @@ def make_handler(runtime: CompanionRuntime, on_stop: Callable[[], None] | None =
             parsed = urlparse(self.path)
             path = parsed.path.rstrip("/") or "/"
             if path == "/service/stop":
+                if runtime.android and self.headers.get("Authorization") != runtime.control:
+                    self._send_json(403, {"error": "Use Companion to stop"})
+                    return
                 if self.client_address[0] not in ("127.0.0.1", "::1", "::ffff:127.0.0.1"):
                     self._send_json(403, {"error": "Forbidden: localhost only"})
                     return

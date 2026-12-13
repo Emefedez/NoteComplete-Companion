@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-NoteComplete Companion — KivyMD Android Control Panel.
+NoteComplete Companion — Kivy Android Control Panel.
 
 Implements all 7 screens from the Companion GUI plan:
   1. Dashboard    — Service status, active sessions, connected devices, quick addresses
@@ -29,445 +29,229 @@ from backend.server import CompanionRuntime, CompanionServer, default_home
 from updater import check_for_updates
 from version import APP_NAME, APP_VERSION, DEFAULT_BIND, DEFAULT_PORT, GITHUB_REPO
 
-KIVYMD_ERROR = ""
+ANDROID = "ANDROID_ARGUMENT" in os.environ
+KIVY_ERROR = ""
 try:
     from kivy.base import ExceptionHandler, ExceptionManager
     from kivy.clock import Clock
     from kivy.lang import Builder
     from kivy.metrics import dp
-    from kivymd.app import MDApp
-    from kivymd.uix.boxlayout import MDBoxLayout
-    from kivymd.uix.button import MDButton, MDButtonIcon, MDButtonText
-    from kivymd.uix.card import MDCard
-    from kivymd.uix.label import MDLabel
-    from kivymd.uix.list import (
-        MDListItem,
-        MDListItemHeadlineText,
-        MDListItemLeadingIcon,
-        MDListItemSupportingText,
-    )
-
-    HAS_KIVYMD = True
+    from kivy.app import App
+    from kivy.properties import ColorProperty
+    from kivy.factory import Factory
+    from kivy.core.window import Window
+    HAS_KIVY = True
 except Exception:
-    HAS_KIVYMD = False
-    KIVYMD_ERROR = traceback.format_exc()
+    HAS_KIVY = False
+    KIVY_ERROR = traceback.format_exc()
 
 
+# Use direct canvas drawing on Android. KivyMD's touch and elevation
+# effects draw into FBOs that crash glDrawElements on affected Adreno GPUs.
 KV = """
-MDBoxLayout:
-    orientation: "vertical"
-    md_bg_color: (0.075, 0.082, 0.102, 1) if app.dark_mode else (0.965, 0.973, 0.988, 1)
+<PanelLabel@Label>:
+    size_hint_y: None
+    text_size: max(1, self.width), None
+    height: self.texture_size[1] + dp(4)
+    font_size: '15sp'
+    color: app.ink
+    halign: 'left'
 
-    MDTopAppBar:
-        type: "small"
-        theme_bg_color: "Custom"
-        md_bg_color: 0.031, 0.482, 1.0, 1
+<PanelButton@Button>:
+    size_hint_y: None
+    text_size: max(1, self.width - dp(12)), None
+    halign: 'center'
+    font_size: '14sp'
+    bold: True
+    height: max(dp(48), self.texture_size[1] + dp(14))
+    background_normal: ''
+    background_down: ''
+    background_disabled_normal: ''
+    background_color: 0, 0, 0, 0
+    color: app.button_ink
+    disabled_color: app.secondary
+    canvas.before:
+        Color:
+            rgba: app.surface if self.disabled else (app.pressed if self.state == 'down' else app.button_bg)
+        RoundedRectangle:
+            pos: self.pos
+            size: self.size
+            radius: [dp(12)]
 
-        MDTopAppBarTitle:
-            text: app.title
-            theme_text_color: "Custom"
-            text_color: 1, 1, 1, 1
+<PanelCard@BoxLayout>:
+    orientation: 'vertical'
+    size_hint_y: None
+    height: self.minimum_height
+    padding: dp(16)
+    spacing: dp(9)
+    canvas.before:
+        Color:
+            rgba: app.surface
+        RoundedRectangle:
+            pos: self.pos
+            size: self.size
+            radius: [dp(18)]
 
-    MDScreenManager:
-        id: sm
-
-        MDScreen:
-            name: "dashboard"
-            MDScrollView:
-                MDBoxLayout:
-                    orientation: "vertical"
-                    padding: dp(14)
-                    spacing: dp(12)
-                    adaptive_height: True
-
-                    MDCard:
-                        style: "elevated"
-                        padding: dp(14)
-                        radius: [dp(14)]
-                        adaptive_height: True
-                        MDBoxLayout:
-                            orientation: "vertical"
-                            spacing: dp(6)
-                            adaptive_height: True
-                            MDLabel:
-                                text: "Companion Service"
-                                bold: True
-                                adaptive_height: True
-                            MDLabel:
-                                id: dash_status
-                                text: "Starting service..."
-                                adaptive_height: True
-                            MDLabel:
-                                id: dash_addresses
-                                text: ""
-                                theme_text_color: "Secondary"
-                                adaptive_height: True
-                            MDBoxLayout:
-                                spacing: dp(8)
-                                adaptive_height: True
-                                MDButton:
-                                    id: dash_toggle_btn
-                                    style: "filled"
-                                    on_release: app.toggle_service()
-                                    MDButtonIcon:
-                                        id: dash_toggle_ico
-                                        icon: "stop-circle-outline"
-                                    MDButtonText:
-                                        id: dash_toggle_txt
-                                        text: "Stop Service"
-                                MDButton:
-                                    id: dash_refresh_btn
-                                    style: "tonal"
-                                    on_release: app.refresh_all()
-                                    MDButtonIcon:
-                                        icon: "refresh"
-                                    MDButtonText:
-                                        text: "Refresh"
-                            MDBoxLayout:
-                                spacing: dp(8)
-                                adaptive_height: True
-                                MDButton:
-                                    id: dash_autoplay_btn
-                                    style: "tonal"
-                                    on_release: app.toggle_autoplay()
-                                    MDButtonIcon:
-                                        icon: "play-speed"
-                                    MDButtonText:
-                                        id: dash_autoplay_txt
-                                        text: "Autoplay: ON"
-
-                    MDCard:
-                        style: "elevated"
-                        padding: dp(14)
-                        radius: [dp(14)]
-                        adaptive_height: True
-                        MDBoxLayout:
-                            orientation: "vertical"
-                            spacing: dp(4)
-                            adaptive_height: True
-                            MDLabel:
-                                text: "Capabilities & Bridge"
-                                bold: True
-                                adaptive_height: True
-                            MDLabel:
-                                id: dash_caps
-                                text: "Loading capabilities..."
-                                adaptive_height: True
-
-        MDScreen:
-            name: "providers"
-            MDScrollView:
-                MDBoxLayout:
-                    orientation: "vertical"
-                    padding: dp(14)
-                    spacing: dp(10)
-                    adaptive_height: True
-                    MDLabel:
-                        id: providers_status_lbl
-                        text: "Tap Play on any harness to auto-install and sign in."
-                        theme_text_color: "Secondary"
-                        adaptive_height: True
-                    MDBoxLayout:
-                        id: providers_box
-                        orientation: "vertical"
-                        spacing: dp(10)
-                        adaptive_height: True
-
-        MDScreen:
-            name: "history"
-            MDScrollView:
-                MDBoxLayout:
-                    id: history_box
-                    orientation: "vertical"
-                    padding: dp(14)
-                    spacing: dp(10)
-                    adaptive_height: True
-
-        MDScreen:
-            name: "environment"
-            MDScrollView:
-                MDBoxLayout:
-                    orientation: "vertical"
-                    padding: dp(14)
-                    spacing: dp(12)
-                    adaptive_height: True
-                    MDCard:
-                        style: "elevated"
-                        padding: dp(14)
-                        radius: [dp(14)]
-                        adaptive_height: True
-                        MDBoxLayout:
-                            orientation: "vertical"
-                            spacing: dp(6)
-                            adaptive_height: True
-                            MDLabel:
-                                text: "Linux Userspace"
-                                bold: True
-                                adaptive_height: True
-                            MDLabel:
-                                id: env_details
-                                text: "Detecting..."
-                                adaptive_height: True
-                            MDButton:
-                                style: "tonal"
-                                on_release: app.run_bootstrap()
-                                MDButtonText:
-                                    text: "Run Linux Bootstrap"
-
-        MDScreen:
-            name: "terminal"
-            MDBoxLayout:
-                orientation: "vertical"
-                padding: dp(12)
-                spacing: dp(8)
-                MDScrollView:
-                    MDLabel:
-                        id: term_output
-                        text: "NoteComplete Companion Shell ready.\\n"
-                        adaptive_height: True
-                        size_hint_y: None
-                MDBoxLayout:
-                    spacing: dp(8)
-                    adaptive_height: True
-                    MDTextField:
-                        id: term_input
-                        multiline: False
-                        on_text_validate: app.exec_terminal()
-                        MDTextFieldHintText:
-                            text: "Enter shell command (e.g. uname -a)"
-                    MDButton:
-                        style: "filled"
-                        on_release: app.exec_terminal()
-                        MDButtonText:
-                            text: "Run"
-
-        MDScreen:
-            name: "devices"
-            MDScrollView:
-                MDBoxLayout:
-                    orientation: "vertical"
-                    padding: dp(14)
-                    spacing: dp(12)
-                    adaptive_height: True
-                    MDCard:
-                        style: "elevated"
-                        padding: dp(14)
-                        radius: [dp(14)]
-                        adaptive_height: True
-                        MDBoxLayout:
-                            orientation: "vertical"
-                            spacing: dp(8)
-                            adaptive_height: True
-                            MDLabel:
-                                text: "Pair iPad, Android or Desktop"
-                                bold: True
-                                adaptive_height: True
-                            MDLabel:
-                                id: pair_code_lbl
-                                text: "Tap Generate Code to pair a device."
-                                adaptive_height: True
-                            MDBoxLayout:
-                                spacing: dp(8)
-                                adaptive_height: True
-                                MDButton:
-                                    style: "filled"
-                                    on_release: app.generate_pair_code()
-                                    MDButtonText:
-                                        text: "Generate 6-Digit Code"
-                                MDButton:
-                                    style: "tonal"
-                                    on_release: app.show_bt_descriptor()
-                                    MDButtonText:
-                                        text: "Bluetooth Payload"
-                    MDBoxLayout:
-                        id: devices_box
-                        orientation: "vertical"
-                        spacing: dp(8)
-                        adaptive_height: True
-
-        MDScreen:
-            name: "settings"
-            MDScrollView:
-                MDBoxLayout:
-                    orientation: "vertical"
-                    padding: dp(14)
-                    spacing: dp(12)
-                    adaptive_height: True
-                    MDCard:
-                        style: "elevated"
-                        padding: dp(14)
-                        radius: [dp(14)]
-                        adaptive_height: True
-                        MDBoxLayout:
-                            orientation: "vertical"
-                            spacing: dp(8)
-                            adaptive_height: True
-                            MDLabel:
-                                text: "Updates & Version"
-                                bold: True
-                                adaptive_height: True
-                            MDLabel:
-                                id: update_status_lbl
-                                text: f"Installed version: v{app.app_version}"
-                                adaptive_height: True
-                            MDBoxLayout:
-                                spacing: dp(8)
-                                adaptive_height: True
-                                MDButton:
-                                    style: "filled"
-                                    on_release: app.check_updates()
-                                    MDButtonIcon:
-                                        icon: "update"
-                                    MDButtonText:
-                                        text: "Check for Updates"
-                                MDButton:
-                                    id: download_apk_btn
-                                    style: "tonal"
-                                    disabled: True
-                                    on_release: app.open_update_url()
-                                    MDButtonIcon:
-                                        icon: "download"
-                                    MDButtonText:
-                                        text: "Download APK"
-
-                    MDCard:
-                        style: "elevated"
-                        padding: dp(14)
-                        radius: [dp(14)]
-                        adaptive_height: True
-                        MDBoxLayout:
-                            orientation: "vertical"
-                            spacing: dp(8)
-                            adaptive_height: True
-                            MDLabel:
-                                text: "Euro-Office & Network"
-                                bold: True
-                                adaptive_height: True
-                            MDTextField:
-                                id: office_url_input
-                                multiline: False
-                                MDTextFieldHintText:
-                                    text: "Euro-Office Document Server URL (optional)"
-                            MDButton:
-                                style: "tonal"
-                                on_release: app.save_settings()
-                                MDButtonText:
-                                    text: "Save Settings"
-
-                    MDCard:
-                        style: "elevated"
-                        padding: dp(14)
-                        radius: [dp(14)]
-                        adaptive_height: True
-                        MDBoxLayout:
-                            orientation: "vertical"
-                            spacing: dp(8)
-                            adaptive_height: True
-                            MDLabel:
-                                text: "Appearance & Autoplay"
-                                bold: True
-                                adaptive_height: True
-                            MDBoxLayout:
-                                spacing: dp(8)
-                                adaptive_height: True
-                                MDButton:
-                                    style: "filled"
-                                    on_release: app.toggle_theme()
-                                    MDButtonIcon:
-                                        icon: "theme-light-dark"
-                                    MDButtonText:
-                                        id: theme_toggle_txt
-                                        text: "Theme: Dark"
-                                MDButton:
-                                    style: "tonal"
-                                    on_release: app.toggle_autoplay()
-                                    MDButtonIcon:
-                                        icon: "play-speed"
-                                    MDButtonText:
-                                        id: settings_autoplay_txt
-                                        text: "Auto-start: ON"
-                            MDBoxLayout:
-                                spacing: dp(8)
-                                adaptive_height: True
-                                MDButton:
-                                    style: "tonal"
-                                    on_release: app.toggle_autoboot()
-                                    MDButtonIcon:
-                                        icon: "power"
-                                    MDButtonText:
-                                        id: settings_autoboot_txt
-                                        text: "On Boot: ON"
-
-    MDBoxLayout:
-        size_hint_y: None
-        height: dp(54)
-        md_bg_color: (0.105, 0.114, 0.141, 1) if app.dark_mode else (1, 1, 1, 1)
-        MDScrollView:
-            do_scroll_x: True
-            do_scroll_y: False
-            size_hint: 1, 1
-            MDBoxLayout:
-                adaptive_width: True
-                size_hint_y: 1
-                padding: [dp(4), dp(4)]
-                spacing: dp(2)
-                MDButton:
-                    id: nav_dashboard_btn
-                    style: "text"
-                    on_release: app.switch_tab("dashboard")
-                    MDButtonIcon:
-                        icon: "view-dashboard"
-                    MDButtonText:
-                        text: "Home"
-                MDButton:
-                    id: nav_providers_btn
-                    style: "text"
-                    on_release: app.switch_tab("providers")
-                    MDButtonIcon:
-                        icon: "robot-outline"
-                    MDButtonText:
-                        text: "Agents"
-                MDButton:
-                    id: nav_history_btn
-                    style: "text"
-                    on_release: app.switch_tab("history")
-                    MDButtonIcon:
-                        icon: "history"
-                    MDButtonText:
-                        text: "History"
-                MDButton:
-                    id: nav_environment_btn
-                    style: "text"
-                    on_release: app.switch_tab("environment")
-                    MDButtonIcon:
-                        icon: "linux"
-                    MDButtonText:
-                        text: "Linux"
-                MDButton:
-                    id: nav_terminal_btn
-                    style: "text"
-                    on_release: app.switch_tab("terminal")
-                    MDButtonIcon:
-                        icon: "console"
-                    MDButtonText:
-                        text: "Term"
-                MDButton:
-                    id: nav_devices_btn
-                    style: "text"
-                    on_release: app.switch_tab("devices")
-                    MDButtonIcon:
-                        icon: "bluetooth-connect"
-                    MDButtonText:
-                        text: "Devices"
-                MDButton:
-                    id: nav_settings_btn
-                    style: "text"
-                    on_release: app.switch_tab("settings")
-                    MDButtonIcon:
-                        icon: "cog"
-                    MDButtonText:
-                        text: "Settings"
+<PanelInput@TextInput>:
+    size_hint_y: None
+    height: dp(52)
+    multiline: False
+    padding: dp(12), dp(14)
+    font_size: '15sp'
+    foreground_color: app.ink
+    hint_text_color: app.secondary
+    background_normal: ''
+    background_active: ''
+    background_color: app.base
+    cursor_color: app.button_ink
 """
+
+
+def build_panel(app):
+    from kivy.factory import Factory
+    from kivy.uix.boxlayout import BoxLayout
+    from kivy.uix.screenmanager import Screen, ScreenManager, NoTransition
+    from kivy.uix.scrollview import ScrollView
+
+    Builder.load_string(KV)
+    root = BoxLayout(orientation="vertical")
+    ids = root.ids
+
+    def remember(widget, name):
+        if name:
+            ids[name] = widget
+        return widget
+
+    def stack(parent, name=None, **options):
+        box = BoxLayout(size_hint_y=None, **options)
+        box.bind(minimum_height=box.setter("height"))
+        parent.add_widget(box)
+        return remember(box, name)
+
+    def label(parent, text="", name=None, **options):
+        widget = Factory.PanelLabel(text=text, **options)
+        parent.add_widget(widget)
+        return remember(widget, name)
+
+    def button(parent, text, callback, name=None, **options):
+        widget = Factory.PanelButton(text=text, **options)
+        widget.bind(on_release=lambda _: callback())
+        parent.add_widget(widget)
+        return remember(widget, name)
+
+    def field(parent, name, hint):
+        widget = Factory.PanelInput(hint_text=hint)
+        parent.add_widget(widget)
+        return remember(widget, name)
+
+    def card(parent, heading):
+        box = Factory.PanelCard()
+        parent.add_widget(box)
+        label(box, heading, bold=True, font_size="18sp")
+        return box
+
+    head = stack(root, padding=[dp(18), dp(10)], spacing=dp(8))
+    label(head, APP_NAME, bold=True, font_size="19sp")
+    label(head, f"v{APP_VERSION}", size_hint_x=None, width=dp(62), halign="right", color=app.secondary)
+    sm = remember(ScreenManager(transition=NoTransition()), "sm")
+    root.add_widget(sm)
+
+    def page(name):
+        screen = Screen(name=name)
+        sm.add_widget(screen)
+        scroll = ScrollView(do_scroll_x=False, bar_width=dp(3))
+        screen.add_widget(scroll)
+        return stack(scroll, orientation="vertical", padding=[dp(14), dp(8)], spacing=dp(12))
+
+    home = page("dashboard")
+    service = card(home, "Companion service")
+    label(service, "Starting service…", "dash_status")
+    label(service, name="dash_addresses")
+    row = stack(service, spacing=dp(8))
+    button(row, "Start service", app.toggle_service, "dash_toggle_btn")
+    button(row, "Refresh", app.refresh_all, "dash_refresh_btn")
+    button(service, "Auto-start", app.toggle_autoplay, "dash_autoplay_btn")
+    label(card(home, "Capabilities & bridge"), name="dash_caps")
+
+    agents = page("providers")
+    label(agents, "Keep the Linux session open. Select an agent to install or sign in there.", "providers_status_lbl")
+    stack(agents, "providers_box", orientation="vertical", spacing=dp(10))
+    stack(page("history"), "history_box", orientation="vertical", spacing=dp(10))
+    env = card(page("environment"), "Linux environment")
+    label(env, "1. Install Termux and open it once. Return here when the prompt appears.")
+    button(env, "Get Termux", app.get_termux)
+    label(env, "2. Tap setup. In Termux, long-press, paste and press Enter within 5 minutes. Allow several GB for Debian, Python, Git, Node, R and LibreOffice.")
+    button(env, "Set up Linux & Office", app.run_bootstrap)
+    label(env, "3. Leave that session open and return here. After a restart, use Start Linux and paste again.")
+    button(env, "Start Linux", lambda: app.termux("bash ~/.notecomplete/start"))
+    button(env, "Refresh", app.refresh_all)
+    button(env, "Force stop Linux", app.force_stop_linux, "force_linux")
+    label(env, "", "linux_result")
+    label(env, "Detecting…", "env_details")
+
+    terminal = card(page("terminal"), "Terminal")
+    field(terminal, "term_input", "Enter a shell command").bind(on_text_validate=lambda _: app.exec_terminal())
+    button(terminal, "Run", app.exec_terminal)
+    label(terminal, "Shell ready.", "term_output")
+
+    devices = page("devices")
+    pairing = card(devices, "Pair a device")
+    label(pairing, "Generate a code to pair your tablet or desktop.", "pair_code_lbl")
+    button(pairing, "Generate 6-digit code", app.generate_pair_code)
+    button(pairing, "Bluetooth payload", app.show_bt_descriptor)
+    stack(devices, "devices_box", orientation="vertical", spacing=dp(8))
+
+    settings = page("settings")
+    updates = card(settings, "Updates")
+    label(updates, f"Installed version: v{APP_VERSION}", "update_status_lbl")
+    button(updates, "Check for updates", app.check_updates)
+    button(updates, "Download APK", app.open_update_url, "download_apk_btn", disabled=True)
+    office = card(settings, "Euro-Office")
+    field(office, "office_url_input", "Document server URL (optional)").text = app.runtime.euro_office_url
+    button(office, "Save settings", app.save_settings)
+    options = card(settings, "Preferences")
+    button(options, "Theme", app.toggle_theme, "theme_toggle_txt")
+    button(options, "Auto-start", app.toggle_autoplay, "settings_autoplay_txt")
+    button(options, "On boot", app.toggle_autoboot, "settings_autoboot_txt")
+
+    nav = stack(root, orientation="vertical", spacing=dp(4), padding=[dp(10), dp(6)])
+    sections = [("dashboard", "Home"), ("providers", "Agents"), ("history", "History"),
+                ("environment", "Linux"), ("terminal", "Terminal"), ("devices", "Devices"), ("settings", "Settings")]
+
+    def layout(*_):
+        # Android 15+ can lay out the SDL surface behind both system bars.
+        top, bottom = system_bars()
+        root.padding = [0, top, 0, bottom]
+        rows = [sections] if root.width >= dp(720) else [sections[:4], sections[4:]]
+        if len(nav.children) == len(rows):
+            return
+        nav.clear_widgets()
+        for items in rows:
+            row = stack(nav, spacing=dp(4))
+            for key, title in items:
+                button(row, title, lambda k=key: app.switch_tab(k), f"nav_{key}_btn", font_size="13sp")
+        highlight()
+
+    def highlight(*_):
+        for key, _title in sections:
+            ids[f"nav_{key}_btn"].state = "down" if key == sm.current else "normal"
+
+    root.bind(size=layout)
+    layout()
+    sm.bind(current=highlight)
+    return root
+
+
+def system_bars():
+    if "ANDROID_ARGUMENT" not in os.environ:
+        return 0, 0
+    try:
+        from jnius import autoclass
+        activity = autoclass("org.kivy.android.PythonActivity").mActivity
+        insets = activity.getWindow().getDecorView().getRootWindowInsets()
+        return insets.getSystemWindowInsetTop(), insets.getSystemWindowInsetBottom()
+    except Exception:
+        return dp(32), dp(24)
 
 
 def _java_service():
@@ -482,9 +266,18 @@ def _start_android_service() -> bool:
     """Start the sticky Android service so the bridge keeps running without the GUI."""
     try:
         activity, service = _java_service()
-        service.start(activity, "")
+        from jnius import autoclass
+        intent = service.getDefaultIntent(activity, "", "NoteComplete Companion", "Starting service", "")
+        extras = intent.getExtras()
+        extras.putString("serviceStartAsForeground", "true")
+        intent.replaceExtras(extras)
+        if autoclass("android.os.Build$VERSION").SDK_INT >= 26:
+            activity.startForegroundService(intent)
+        else:
+            activity.startService(intent)
         return True
     except Exception:
+        traceback.print_exc()
         return False
 
 
@@ -507,18 +300,13 @@ def _port_open(port: int = DEFAULT_PORT, timeout: float = 0.25) -> bool:
         return False
 
 
-def _stop_localhost_service(port: int = DEFAULT_PORT, timeout: float = 0.4) -> None:
-    try:
-        req = urllib.request.Request(
-            f"http://127.0.0.1:{int(port)}/service/stop",
-            data=b"{}",
-            headers={"Content-Type": "application/json"},
-            method="POST",
-        )
-        with urllib.request.urlopen(req, timeout=timeout):
-            pass
-    except Exception:
-        pass
+def control(runtime, path):
+    from backend.linux import control_token
+    req = urllib.request.Request(f"http://127.0.0.1:{runtime.port}/{path}",
+        data=None if path == "bluetooth/descriptor" else b"{}",
+        headers={"Authorization": "Bearer " + control_token(runtime.data_dir)})
+    with urllib.request.urlopen(req, timeout=2) as res:
+        return json.load(res)
 
 
 def _write_crash_log(text: str) -> str:
@@ -530,23 +318,6 @@ def _write_crash_log(text: str) -> str:
         return ""
 
 
-
-def _disable_ripples(widget: Any) -> None:
-    """Turn off KivyMD ripple on a widget subtree.
-
-    RippleBehavior renders its effect through an FBO; on Galaxy S25 the
-    Adreno driver segfaults in glDrawElements drawing that FBO on every
-    touch-down (logcat: SIGSEGV libGLESv2_adreno <- kivy vbo/fbo). No
-    ripple, no FBO draw, no crash -- buttons still show pressed state
-    via their own background."""
-    for prop in ("circular_ripple_behavior", "rectangular_ripple_behavior", "m3_ripple_behavior"):
-        if hasattr(widget, prop):
-            try:
-                setattr(widget, prop, False)
-            except Exception:
-                pass
-    for child in getattr(widget, "children", []) or []:
-        _disable_ripples(child)
 
 def _write_error_log(action: str, tb_text: str) -> None:
     try:
@@ -620,7 +391,7 @@ def _run_fallback(error_text: str) -> None:
     FallbackApp().run()
 
 
-if HAS_KIVYMD:
+if HAS_KIVY:
 
     class _UiExceptionHandler(ExceptionHandler):
         """Never let an uncaught Python error in Kivy's event loop (touch, ripple, clock, layout) kill the app."""
@@ -643,9 +414,17 @@ if HAS_KIVYMD:
     ExceptionManager.add_handler(_UiExceptionHandler())
 
 
-if HAS_KIVYMD:
+if HAS_KIVY:
 
-    class NoteCompleteCompanionApp(MDApp):
+    class NoteCompleteCompanionApp(App):
+        base = ColorProperty()
+        surface = ColorProperty()
+        ink = ColorProperty()
+        secondary = ColorProperty()
+        button_bg = ColorProperty()
+        button_ink = ColorProperty()
+        pressed = ColorProperty()
+
         app_version = APP_VERSION
         dark_mode = True
 
@@ -659,12 +438,20 @@ if HAS_KIVYMD:
             self._refresh_ev = None
             self._last_error = ""
 
+        def _palette(self):
+            self.base = "#121621" if self.dark_mode else "#edf2fa"
+            self.surface = "#1e2534" if self.dark_mode else "#ffffff"
+            self.ink = "#f4f6fb" if self.dark_mode else "#162337"
+            self.secondary = "#abb9d1" if self.dark_mode else "#536379"
+            self.button_bg = "#283e60" if self.dark_mode else "#e1ecff"
+            self.button_ink = "#dceaff" if self.dark_mode else "#103e7b"
+            self.pressed = "#1759ad" if self.dark_mode else "#afccfa"
+            Window.clearcolor = self.base
+
         def build(self):
-            self.theme_cls.primary_palette = "Blue"
-            self.theme_cls.theme_style = "Dark" if self.dark_mode else "Light"
-            root = Builder.load_string(KV)
-            _disable_ripples(root)
-            return root
+            self._palette()
+            Window.softinput_mode = "below_target"
+            return build_panel(self)
 
         def _cancel_refresh(self) -> None:
             if self._refresh_ev is not None:
@@ -681,8 +468,9 @@ if HAS_KIVYMD:
             if self._service_running():
                 return
 
+            started = ANDROID and _start_android_service()
             def _work() -> None:
-                if _start_android_service():
+                if started:
                     for _ in range(16):
                         if _port_open(self.runtime.port, timeout=0.2):
                             return
@@ -702,9 +490,31 @@ if HAS_KIVYMD:
             except Exception:
                 pass
 
+        def on_pause(self):
+            return True
+
+        def on_resume(self):
+            self.refresh_all()
+
+        def handle_intent(self, intent):
+            if intent and intent.getAction() == "org.notecomplete.STOP":
+                intent.setAction(None)
+                Clock.schedule_once(lambda dt: self.stop_safely())
+                return True
+            return False
+
         def on_start(self) -> None:
             _UiExceptionHandler.on_error = self._show_error
-            if self.runtime.auto_start:
+            stopping = False
+            if ANDROID:
+                from android import activity
+                from android.permissions import request_permissions
+                from jnius import autoclass
+                activity.bind(on_new_intent=self.handle_intent)
+                stopping = self.handle_intent(autoclass("org.kivy.android.PythonActivity").mActivity.getIntent())
+                if not stopping and autoclass("android.os.Build$VERSION").SDK_INT >= 33:
+                    request_permissions(["android.permission.POST_NOTIFICATIONS"])
+            if not stopping and self.runtime.auto_start:
                 self._start_service_safe()
             self.refresh_all()
             Clock.schedule_once(lambda _dt: self.refresh_all(), 2.0)
@@ -726,10 +536,7 @@ if HAS_KIVYMD:
         @_guarded
         def toggle_service(self) -> None:
             if self._service_running():
-                if self.server.running:
-                    self.server.stop()
-                _stop_android_service()
-                _stop_localhost_service(self.runtime.port)
+                self.stop_safely()
             else:
                 self._start_service_safe()
             Clock.schedule_once(lambda _dt: self.refresh_all(), 0.8)
@@ -755,9 +562,57 @@ if HAS_KIVYMD:
 
             threading.Thread(target=_work, daemon=True).start()
 
+        def force_stop_linux(self):
+            ids = self.root.ids
+            if time.monotonic() > getattr(self, "_force_until", 0):
+                self._force_until = time.monotonic() + 6
+                ids.force_linux.text = "Confirm force stop"
+                ids.linux_result.text = "Active work may be lost. Tap again within 6 seconds."
+                def clear(dt):
+                    ids.force_linux.text = "Force stop Linux"
+                    if ids.linux_result.text.startswith("Active work"):
+                        ids.linux_result.text = ""
+                Clock.schedule_once(clear, 6)
+                return
+            self._force_until = 0
+            ids.force_linux.text = "Force stop Linux"
+            def work():
+                from backend.linux import call, local_key
+                try:
+                    call(local_key(self.runtime.data_dir), "force_stop")
+                    result = "Linux stopped."
+                except ConnectionRefusedError:
+                    result = "Linux is already stopped."
+                except Exception as exc:
+                    result = str(exc)
+                Clock.schedule_once(lambda dt: setattr(ids.linux_result, "text", result))
+                Clock.schedule_once(lambda dt: self.refresh_all(), 1)
+            threading.Thread(target=work, daemon=True).start()
+
+        def stop_safely(self):
+            self.root.ids.sm.current = "dashboard"
+            def work():
+                try:
+                    if ANDROID:
+                        from backend.linux import call, local_key
+                        try:
+                            call(local_key(self.runtime.data_dir), "shutdown")
+                        except ConnectionRefusedError:
+                            pass
+                    if self.server.running:
+                        self.server.stop()
+                    elif self._service_running():
+                        control(self.runtime, "service/stop")
+                    self._last_error = ""
+                except Exception as exc:
+                    Clock.schedule_once(lambda dt, msg=str(exc): self._show_error(msg))
+                Clock.schedule_once(lambda dt: self.refresh_all(), 1)
+            threading.Thread(target=work, daemon=True).start()
+
         def _collect_state(self) -> dict[str, Any]:
             return {
                 "env": self.runtime.environment(),
+                "providers": self.runtime.providers(),
                 "sessions": self.runtime.list_sessions(),
                 "devices": self.runtime.list_devices(),
                 "running": self._service_running(),
@@ -782,9 +637,8 @@ if HAS_KIVYMD:
             )
             if getattr(self, "_last_error", ""):
                 self.root.ids.dash_status.text += f"\nRecovered error (logged): {self._last_error}"
-            self.root.ids.dash_toggle_txt.text = "Stop Service" if running else "Start Service"
-            self.root.ids.dash_toggle_ico.icon = "stop-circle-outline" if running else "play-circle-outline"
-            self.root.ids.dash_autoplay_txt.text = f"Autoplay: {'ON' if self.runtime.auto_start else 'OFF'}"
+            self.root.ids.dash_toggle_btn.text = "Stop Service" if running else "Start Service"
+            self.root.ids.dash_autoplay_btn.text = f"Auto-start: {'ON' if self.runtime.auto_start else 'OFF'}"
             self.root.ids.settings_autoplay_txt.text = f"Auto-start: {'ON' if self.runtime.auto_start else 'OFF'}"
             self.root.ids.settings_autoboot_txt.text = f"On Boot: {'ON' if self.runtime.auto_boot else 'OFF'}"
             self.root.ids.theme_toggle_txt.text = f"Theme: {'Dark' if self.dark_mode else 'Light'}"
@@ -799,61 +653,34 @@ if HAS_KIVYMD:
                 f"Bluetooth Bootstrap: {'Enabled' if caps['bluetoothBootstrap'] else 'Off'}"
             )
 
-            # Providers
-            provider_icons = {
-                "claude": "robot-excited-outline",
-                "codex": "code-braces",
-                "opencode": "console-line",
-                "gemini": "creation",
-                "shell": "linux",
-            }
-            pbox = self.root.ids.providers_box
-            pbox.clear_widgets()
-            card_bg = (0.106, 0.118, 0.149, 1) if self.dark_mode else (1, 1, 1, 1)
-            for p in self.runtime.providers():
-                pid = p["id"]
-                btn_label = "Launch / Login" if p["installed"] else "Install & Login"
-                card = MDBoxLayout(
-                    orientation="vertical",
-                    padding=dp(12),
-                    spacing=dp(6),
-                    radius=[dp(14)],
-                    md_bg_color=card_bg,
-                    adaptive_height=True,
-                )
-                item = MDListItem(
-                    MDListItemLeadingIcon(icon=provider_icons.get(pid, "robot-outline")),
-                    MDListItemHeadlineText(text=f"{p['name']} ({p['cli']})"),
-                    MDListItemSupportingText(
-                        text=f"Status: {'Installed' if p['installed'] else 'Not installed'} · {p.get('installCommand') or 'Built-in'}"
-                    ),
-                )
-                actions = MDBoxLayout(spacing=dp(8), adaptive_height=True)
-                play_btn = MDButton(
-                    style="filled",
-                    on_release=lambda _btn, _pid=pid: self.launch_provider(_pid),
-                )
-                _disable_ripples(play_btn)
-                play_btn.add_widget(MDButtonIcon(icon="play"))
-                play_btn.add_widget(MDButtonText(text=btn_label))
-                actions.add_widget(play_btn)
-                card.add_widget(item)
-                card.add_widget(actions)
-                pbox.add_widget(card)
+            # Keep controls stable across polling ticks, including during a tap.
+            providers = data["providers"]
+            self.linux_ready = env["linuxFlavor"] == "Debian · PRoot"
+            if ANDROID:
+                self.root.ids.providers_status_lbl.text = ("Choose an agent and sign in through Termux."
+                    if self.linux_ready else "Open Linux to set up or start the runtime first.")
+            if (providers, self.linux_ready) != getattr(self, "_provider_state", None):
+                self._provider_state = (providers, self.linux_ready)
+                self._providers = providers
+                box = self.root.ids.providers_box
+                box.clear_widgets()
+                for provider in providers:
+                    card = Factory.PanelCard()
+                    card.add_widget(Factory.PanelLabel(text=provider["name"], bold=True))
+                    card.add_widget(Factory.PanelLabel(text=provider["cli"] if provider["installed"]
+                                                       else provider.get("installCommand") or "Not installed"))
+                    text = "Launch / Login" if provider["installed"] else "Install & Login"
+                    if ANDROID and not self.linux_ready:
+                        text = "Open Linux setup"
+                    button = Factory.PanelButton(text=text)
+                    button.bind(on_release=lambda _, pid=provider["id"]: self.launch_provider(pid))
+                    card.add_widget(button)
+                    box.add_widget(card)
 
-            # History
-            hbox = self.root.ids.history_box
-            hbox.clear_widgets()
-            if not sessions:
-                hbox.add_widget(MDLabel(text="No agent sessions recorded yet.", adaptive_height=True))
-            else:
-                for s in sessions[:25]:
-                    hbox.add_widget(
-                        MDListItem(
-                            MDListItemHeadlineText(text=f"[{s['status']}] {s['provider']} — {s['id']}"),
-                            MDListItemSupportingText(text=(s.get("prompt") or "")[:90]),
-                        )
-                    )
+            self.root.ids.history_box.clear_widgets()
+            history = [f"[{s['status']}] {s['provider']} — {s['id']}\n{(s.get('prompt') or '')[:90]}" for s in sessions[:25]]
+            for text in history or ["No agent sessions recorded yet."]:
+                self.root.ids.history_box.add_widget(Factory.PanelLabel(text=text))
 
             # Environment
             tools = env["tools"]
@@ -868,30 +695,19 @@ if HAS_KIVYMD:
                 f"LibreOffice: {tools['libreoffice'] or 'missing'}"
             )
 
-            # Devices
-            dbox = self.root.ids.devices_box
-            dbox.clear_widgets()
-            if not devices:
-                dbox.add_widget(MDLabel(text="No paired devices yet.", adaptive_height=True))
-            else:
-                for d in devices:
-                    dbox.add_widget(
-                        MDListItem(
-                            MDListItemHeadlineText(text=f"{d['name']} ({d['transport']})"),
-                            MDListItemSupportingText(text=f"ID: {d['id']}"),
-                        )
-                    )
-
-            self.root.ids.office_url_input.text = self.runtime.euro_office_url
+            self.root.ids.devices_box.clear_widgets()
+            paired = [f"{d['name']} ({d['transport']})\nID: {d['id']}" for d in devices]
+            for text in paired or ["No paired devices yet."]:
+                self.root.ids.devices_box.add_widget(Factory.PanelLabel(text=text))
 
         @_guarded
         def generate_pair_code(self) -> None:
-            info = self.runtime.create_pair_code()
+            info = control(self.runtime, "pair/code") if ANDROID else self.runtime.create_pair_code()
             self.root.ids.pair_code_lbl.text = f"Pairing Code: {info['code']} (valid for 5 min)"
 
         @_guarded
         def show_bt_descriptor(self) -> None:
-            desc = self.runtime.bluetooth_descriptor()
+            desc = control(self.runtime, "bluetooth/descriptor") if ANDROID else self.runtime.bluetooth_descriptor()
             self.root.ids.pair_code_lbl.text = (
                 f"BT UUID: {desc['serviceUuid']}\n"
                 f"Code: {desc['pairCode']} · Endpoints: {', '.join(desc['endpoints'][:2])}"
@@ -921,11 +737,32 @@ if HAS_KIVYMD:
 
         @_guarded
         def launch_provider(self, provider_id: str) -> None:
-            provider = next((p for p in self.runtime.providers() if p["id"] == provider_id), None)
+            if ANDROID and provider_id in ("antigravity", "claude", "codex", "opencode", "gemini", "shell"):
+                if not getattr(self, "linux_ready", False):
+                    self.switch_tab("environment")
+                elif provider_id == "shell":
+                    self.switch_tab("terminal")
+                else:
+                    from backend.linux import call, local_key
+                    status = self.root.ids.providers_status_lbl
+                    status.text = "Starting agent in Termux…"
+                    def login():
+                        try:
+                            call(local_key(self.runtime.data_dir), "login", provider_id)
+                        except Exception as exc:
+                            Clock.schedule_once(lambda dt, error=str(exc): setattr(status, "text", error))
+                        else:
+                            Clock.schedule_once(lambda dt: self.termux(None))
+                    threading.Thread(target=login, daemon=True).start()
+                return
+            provider = next((p for p in self._providers if p["id"] == provider_id), None)
             if not provider:
                 self.root.ids.providers_status_lbl.text = f"Unknown provider: {provider_id}"
                 return
 
+            if provider_id == "antigravity":
+                self.root.ids.providers_status_lbl.text = "Use Companion on Android or run agy login --no-browser in a terminal."
+                return
             steps: list[str] = []
             if not provider["installed"] and provider.get("installCommand"):
                 steps.append(provider["installCommand"])
@@ -961,41 +798,63 @@ if HAS_KIVYMD:
             self.refresh_all()
 
         @_guarded
-        def run_bootstrap(self) -> None:
-            script = Path(__file__).resolve().parent / "linux-bootstrap" / "setup-linux-env.sh"
-            self.root.ids.env_details.text = "Running Linux bootstrap..."
-
-            def _worker() -> None:
-                try:
-                    res = self.runtime.run_terminal(f"sh '{script}'")
-                except Exception as exc:
-                    res = {"ok": False, "stdout": "", "stderr": str(exc), "exitCode": -1}
-                Clock.schedule_once(lambda _dt: self._apply_bootstrap_result(res), 0)
-
-            threading.Thread(target=_worker, daemon=True).start()
+        def get_termux(self):
+            url = "https://f-droid.org/packages/com.termux/"
+            if ANDROID:
+                from jnius import autoclass
+                intent = autoclass("android.content.Intent")
+                _java_service()[0].startActivity(intent(intent.ACTION_VIEW, autoclass("android.net.Uri").parse(url)))
+            else:
+                self.root.ids.env_details.text = url
 
         @_guarded
-        def _apply_bootstrap_result(self, res: dict[str, Any]) -> None:
-            self.root.ids.env_details.text = (res.get("stdout") or res.get("stderr") or "Bootstrap finished.")[:1500]
+        def termux(self, command):
+            if not ANDROID:
+                self.root.ids.env_details.text = "Open Companion on Android to link Termux."
+                return
+            from jnius import autoclass
+            activity = _java_service()[0]
+            if command:
+                clip = autoclass("android.content.ClipData").newPlainText("Companion setup", command)
+                activity.getSystemService("clipboard").setPrimaryClip(clip)
+            intent = autoclass("android.content.Intent")()
+            intent.setClassName("com.termux", "com.termux.app.TermuxActivity")
+            intent.addFlags(0x10000000)
+            try:
+                activity.startActivity(intent)
+            except Exception:
+                self.switch_tab("environment")
+                self.root.ids.env_details.text = "Install and open Termux first."
+
+        @_guarded
+        def run_bootstrap(self):
+            if ANDROID:
+                if getattr(self, "linux_ready", False):
+                    self.root.ids.linux_result.text = "Stop the current Linux session before running setup again."
+                    return
+                from backend.setup import setup_command
+                self.termux(setup_command(self.runtime.data_dir))
+            else:
+                self.termux("")
 
         @_guarded
         def save_settings(self) -> None:
             self.runtime.euro_office_url = self.root.ids.office_url_input.text.strip()
-            self.runtime._save_state()
+            self.runtime.save_preferences()
             self.refresh_all()
 
         @_guarded
         def toggle_theme(self) -> None:
             self.dark_mode = not self.dark_mode
             self.runtime.dark_mode = self.dark_mode
-            self.theme_cls.theme_style = "Dark" if self.dark_mode else "Light"
-            self.runtime._save_state()
+            self._palette()
+            self.runtime.save_preferences()
             self.refresh_all()
 
         @_guarded
         def toggle_autoplay(self) -> None:
             self.runtime.auto_start = not self.runtime.auto_start
-            self.runtime._save_state()
+            self.runtime.save_preferences()
             if self.runtime.auto_start and not self._service_running():
                 self._start_service_safe()
             self.refresh_all()
@@ -1003,7 +862,7 @@ if HAS_KIVYMD:
         @_guarded
         def toggle_autoboot(self) -> None:
             self.runtime.auto_boot = not self.runtime.auto_boot
-            self.runtime._save_state()
+            self.runtime.save_preferences()
             self.refresh_all()
 
         @_guarded
@@ -1042,8 +901,8 @@ if HAS_KIVYMD:
 
 
 def main() -> None:
-    if not HAS_KIVYMD:
-        _run_fallback(KIVYMD_ERROR or "KivyMD could not be imported.")
+    if not HAS_KIVY:
+        _run_fallback(KIVY_ERROR or "Kivy could not be imported.")
         return
     app = None
     try:
